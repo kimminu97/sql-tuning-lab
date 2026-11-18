@@ -1,0 +1,75 @@
+# SQL Tuning Lab
+
+Windows에서 실행하는 T-SQL 정적 분석 도구입니다. Monaco Editor에 SQL을 입력하고 **SQL 분석**을 누르면 ScriptDom이 파싱합니다. 결과 카드에서 진단을 선택하면 해당 SQL 구간이 편집기에서 선택됩니다.
+
+## Windows PowerShell에서 실행
+
+.NET 10 LTS SDK와 npm을 포함한 Node.js 24가 필요합니다. [Microsoft .NET SDK 다운로드](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) · [Node.js 다운로드](https://nodejs.org/en/download)
+
+프로젝트 루트에서 백엔드를 실행합니다.
+
+```powershell
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
+dotnet run --project .\backend\SqlTuningLab.Api -- --urls http://127.0.0.1:5090
+```
+
+두 번째 PowerShell에서 프런트엔드를 실행합니다.
+
+```powershell
+Set-Location .\frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+브라우저에서 [SQL Tuning Lab 열기](http://127.0.0.1:5173). Vite는 로컬 API 요청을 포트 5090으로 전달합니다.
+
+## 실행계획 파일 열기
+
+1. SQL 편집기 아래 **실행계획 파일 분석**에서 최대 10 MiB의 `.sqlplan` 파일을 선택합니다. 연습하려면 [여러 계획을 담은 합성 파일](backend/SqlTuningLab.Tests/Fixtures/Showplan/tree-2022.sqlplan)을 엽니다.
+2. **문장 선택**에서 첫 문장을 고른 뒤 **QueryPlan 선택**에서 PopulateQuery와 FetchQuery를 전환합니다. 두 계획의 루트는 각각 NodeId 0이며 소속 계획으로 구분됩니다.
+3. **목록 보기**에서 연산자와 카운터를 표로 확인합니다. **계층 보기**에서는 하위 연산자를 펼치고 원하는 노드를 선택해 상세를 확인합니다. Tab으로 이동하며 Enter 또는 Space로 선택하거나 펼칠 수 있습니다.
+4. **그래프 보기**에서는 노드를 클릭하거나 방향키와 Enter로 선택합니다. 빈 공간을 끌거나 Shift+방향키로 화면을 이동합니다. **화면 맞춤**으로 전체를 보고 **선택 노드 확대**로 노드의 이름과 행 수를 읽을 수 있습니다.
+5. [런타임 카운터 합성 파일](backend/SqlTuningLab.Tests/Fixtures/Showplan/runtime-2022.sqlplan)의 첫 문장에서 **행 수 차이 검토**를 펼칩니다. 두 번째 문장에는 병렬 Index Seek와 Key Lookup이 있습니다. [런타임 정보가 없는 합성 파일](backend/SqlTuningLab.Tests/Fixtures/Showplan/estimated-2012.sqlplan)에서는 **미기록** 표시를 확인할 수 있습니다.
+
+그래프는 QueryPlan당 최대 500개 연산자를 표시합니다. 이보다 큰 계획은 목록이나 계층 보기에서 탐색할 수 있습니다. 파일 바이트는 로컬 API가 메모리에서 분석합니다. [그래프 탐색과 측정 결과](docs/phase5/execution-plan-graph-design.md) · [계층 구조와 카운터 해석](docs/phase5/execution-plan-tree-design.md) · [입력 및 보안](docs/phase4/execution-plan-design.md)
+
+## Windows에서 검증
+
+```powershell
+dotnet build .\backend\SqlTuningLab.sln
+dotnet test .\backend\SqlTuningLab.sln
+Set-Location .\frontend
+npm.cmd run build
+npm.cmd run test
+```
+
+프런트엔드 빌드는 TypeScript 검사와 Vite 빌드를 수행합니다.
+
+## 분석 범위와 API
+
+- `POST /api/analyze`에 `{"sql":"SELECT * FROM dbo.Orders;","dialect":"tsql"}` 형식의 JSON을 보냅니다. 빈 입력과 미지원 방언은 400, UTF-16 코드 단위 기준 200,000자 초과는 413을 반환합니다. 문법 오류는 HTTP 200과 `parseSucceeded: false`, 오류 코드와 위치를 반환합니다. 문법 오류가 있는 입력의 발견 목록은 비어 있습니다.
+- SQL001은 일반, 한정 및 중첩 쿼리의 와일드카드 투영을 찾습니다. `COUNT(*)`, 주석과 문자열, `EXISTS`가 직접 검사하는 쿼리의 와일드카드 투영은 제외합니다.
+- SQL002는 WHERE 검색 조건의 컬럼 함수·형변환을, SQL003은 LIKE 상수 패턴의 선행 와일드카드를 찾습니다.
+- SQL004는 NOT IN 서브쿼리의 NULL 의미론을, SQL005는 한 WHERE 그룹의 OR 피연산자 3개 이상을, SQL006은 SELECT DISTINCT의 중복 제거를 검토 대상으로 표시합니다. [SQL001~006 탐지 범위와 예외](docs/analysis-rules.md)
+- 진단 범위는 1부터 시작하는 행과 UTF-16 열로 표현하며 끝 좌표는 범위에서 제외합니다. `O.*`는 한정자를 포함해 선택합니다. 편집하면 기존 결과와 진행 중인 요청이 무효화됩니다.
+- ScriptDom `TSql160Parser`는 SQL Server 2022 수준의 구문을 사용하며 인용 식별자 초기값은 켜짐입니다. 해당 문법에 없는 최신 구문과 `GO`를 제외한 SQLCMD 클라이언트 명령은 지원 범위 밖입니다. 문자열 내 동적 SQL과 DB 객체의 유효성은 분석하지 않습니다.
+- 분석은 로컬에서 이루어집니다. DB 연결, SQL 실행·재작성, 외부 AI 호출, 사용자 SQL 로깅 및 실제 성능 측정 기능은 제공하지 않습니다.
+
+## 개선 후보와 검증 가이드
+
+분석 결과 카드에서 **적용 조건과 검증 체크리스트**를 펼쳐 스키마·NULL·반환 결과 관련 조건을 확인할 수 있습니다. 일부 단순 YEAR 비교와 동일 컬럼 OR 그룹에는 **검증 전 예시**가 표시됩니다. **후보 SQL 복사**는 조건식 조각을 클립보드에 복사하며 Monaco의 SQL은 그대로 유지됩니다. [지원 범위와 검증 방법](docs/phase4/suggestion-design.md)
+
+## 개발 환경과 주요 버전
+
+| 항목 | 버전 |
+| --- | --- |
+| PowerShell | 7.6.9 |
+| .NET SDK / ASP.NET Core | 10.0.404 / 10.0.15 |
+| ScriptDom | 170.128.0 |
+| xUnit / Visual Studio 러너 / .NET Test SDK | 2.9.3 / 3.1.5 / 17.14.1 |
+| Node.js / npm | 24.22.3 / 11.6.2 |
+| React / TypeScript | 19.2.4 / 5.9.3 |
+| Vite / Tailwind CSS / Monaco Editor | 8.3.8 / 4.3.5 / 0.52.2 |
+| Vitest / jsdom | 4.1.12 / 29.1.1 |
+
+Phase 4의 품질 검증 및 실행계획 분석 인계는 규칙 문서에서 확인할 수 있습니다. [Phase 4 인계](docs/analysis-rules.md#phase-4-인계)

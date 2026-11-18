@@ -1,0 +1,44 @@
+.phase2-tools/
+**/bin/
+**/obj/
+node_modules/
+dist/
+TestResults/
+.vs/
+
+# Local configuration and credentials
+.env
+.env.*
+.npmrc
+appsettings.Local.json
+appsettings.*.local.json
+connectionstrings*.json
+credentials*.json
+secrets.json
+*.user
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.cer
+*.jks
+id_rsa
+id_ed25519
+
+# Local logs and temporary files
+logs/
+tmp/
+*.log
+*.log.*
+*.tmp
+*.temp
+*.bak
+*.swp
+
+# Keep raw SQL and execution plans local. Only reviewed synthetic fixtures are allowed.
+*.sql
+*.sqlplan
+!/backend/SqlTuningLab.Tests/Fixtures/Showplan/estimated-2012.sqlplan
+!/backend/SqlTuningLab.Tests/Fixtures/Showplan/runtime-2022.sqlplan
+!/backend/SqlTuningLab.Tests/Fixtures/Showplan/tree-2022.sqlplan

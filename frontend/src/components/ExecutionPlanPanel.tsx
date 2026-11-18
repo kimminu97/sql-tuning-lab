@@ -1,0 +1,164 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { analyzePlan, type PlanResult, type PlanStatement } from '../api/executionPlanApi';
+import { ExecutionPlanGraph } from './ExecutionPlanGraph';
+import { ExecutionPlanTree, OperatorDetails, missing, operatorName } from './ExecutionPlanTree';
+
+const runtimeLabels = { present: '런타임 카운터 포함', absent: '런타임 정보 없음', unknown: '계획 구분 불가' };
+const pageSize = 50;
+type ViewMode = 'list' | 'tree' | 'graph';
+
+function StatementDetails({ statement, mode, setMode }: {
+  statement: PlanStatement; mode: ViewMode; setMode: (mode: ViewMode) => void;
+}) {
+  const [selectedPlan, setSelectedPlan] = useState(0);
+  const [page, setPage] = useState(0);
+  const plan = statement.queryPlans?.[selectedPlan];
+  const operatorsByKey = useMemo(() => new Map(
+    statement.operators.flatMap(op => op.operatorKey ? [[op.operatorKey, op] as const] : []),
+  ), [statement.operators]);
+  const operators = plan ? plan.operatorKeys.flatMap(key => {
+    const op = operatorsByKey.get(key);
+    return op ? [op] : [];
+  }) : statement.operators;
+  const hasTree = !!plan?.rootOperatorKeys.length;
+  const showGraph = mode === 'graph' && !!plan;
+  const showTree = mode === 'tree' && hasTree;
+  const showList = !showTree && !showGraph;
+  const start = page * pageSize;
+  return (
+    <>
+      <p>{statement.elementType} · XML StatementId {statement.xmlStatementId ?? missing}
+        {' · '}SQL 텍스트 {statement.hasStatementText ? '있음' : '없음'} · 문장 추정 비용 {statement.estimatedCost ?? missing}</p>
+      {!!statement.queryPlans?.length && (
+        <label>QueryPlan 선택 <select value={selectedPlan} onChange={event => {
+          setSelectedPlan(Number(event.target.value));
+          setPage(0);
+        }}>
+          {statement.queryPlans.map((query, index) => (
+            <option key={query.planKey} value={index}>
+              계획 {query.planIndex}{query.operationType ? ` · ${query.operationType}` : ''}
+              {query.queryVariantId == null ? '' : ` · 변형 ${query.queryVariantId}`}
+            </option>
+          ))}
+        </select></label>
+      )}
+      <h3>연산자 ({operators.length})</h3>
+      {plan && <div className="plan-view-modes" role="group" aria-label="연산자 보기">
+        <button type="button" aria-pressed={showList} onClick={() => setMode('list')}>목록 보기</button>
+        {hasTree && <button type="button" aria-pressed={showTree} onClick={() => setMode('tree')}>계층 보기</button>}
+        <button type="button" aria-pressed={showGraph} onClick={() => setMode('graph')}>그래프 보기</button>
+      </div>}
+      {showList && operators.length === 0 && <p>선택한 범위에 표시할 연산자가 없습니다.</p>}
+      {showTree && plan && <ExecutionPlanTree key={plan.planKey} plan={plan} operators={operatorsByKey} />}
+      {showGraph && <ExecutionPlanGraph key={plan.planKey} plan={plan} operators={operatorsByKey} />}
+      {showList && operators.length > 0 && (
+        <div className="plan-table-scroll" tabIndex={0} aria-label="연산자 표">
+          <table>
+            <caption className="sr-only">선택한 문장의 연산자 및 실행 카운터</caption>
+            <thead><tr><th>NodeId</th><th>연산자</th><th>예상 행/회</th><th>실제 행 합계</th>
+              <th>작업자 실행 횟수 합계</th><th>추정 하위 트리 비용</th><th>상세</th></tr></thead>
+            <tbody>{operators.slice(start, start + pageSize).map((op, index) => (
+              <tr key={op.operatorKey ?? start + index}>
+                <td>{op.nodeId ?? missing}</td><td>{operatorName(op)}</td>
+                <td>{op.estimateRows ?? missing}</td><td>{op.actualRows ?? missing}</td>
+                <td>{op.actualExecutions ?? missing}</td><td>{op.estimatedTotalSubtreeCost ?? missing}</td>
+                <td><details>
+                  <summary>{op.reviewCardinality ? '행 수 차이 검토' : '상세 보기'}</summary>
+                  <OperatorDetails op={op} />
+                </details></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      {showList && operators.length > pageSize && <div className="plan-pages">
+        <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>이전 연산자</button>
+        {start + 1}–{Math.min(start + pageSize, operators.length)}
+        <button type="button" disabled={start + pageSize >= operators.length} onClick={() => setPage(page + 1)}>다음 연산자</button>
+      </div>}
+      <h3>XML 경고 ({statement.warnings.length})</h3>
+      <ul>{statement.warnings.map((warning, i) => <li key={i}>
+        {warning.nodeId == null ? '문장 또는 노드 번호 미기록' : `노드 ${warning.nodeId}`} · {warning.kind}
+      </li>)}</ul>
+      <h3>Missing Index 참고 항목 ({statement.missingIndexes.length})</h3>
+      <ul>{statement.missingIndexes.map((index, i) => <li key={i}>
+        <strong>{[index.database, index.schema, index.table].filter(Boolean).join('.') || missing}</strong>
+        <div>XML 추정 영향 {index.estimatedImpact == null ? missing : `${index.estimatedImpact}%`}</div>
+        <div>동등 조건 · {index.equality.join(', ') || missing}</div>
+        <div>범위 조건 · {index.inequality.join(', ') || missing}</div>
+        <div>포함 컬럼 · {index.include.join(', ') || missing}</div>
+      </li>)}</ul>
+    </>
+  );
+}
+
+function PlanSummary({ result }: { result: PlanResult }) {
+  const [selected, setSelected] = useState(0);
+  const [mode, setMode] = useState<ViewMode>('list');
+  const statement = result.statements[selected];
+  const info = result.planInformation;
+  return (
+    <div className="plan-result">
+      <h3>계획 요약</h3>
+      <p>{runtimeLabels[info.runtimeStatus]} · 문장 {result.statements.length}개 · 연산자 {result.statements.reduce((n, s) => n + s.operators.length, 0)}개</p>
+      <p>Showplan 버전 {info.version ?? missing} · 빌드 {info.build ?? missing}</p>
+      {result.statements.length === 0 && <p>지원하는 문장 요소를 찾을 수 없습니다.</p>}
+      {statement && <>
+        <label>문장 선택 <select value={selected} onChange={event => setSelected(Number(event.target.value))}>
+          {result.statements.map((s, index) => <option key={s.id} value={index}>
+            배치 {s.batch} · 문장 {s.id} · {s.statementType ?? s.elementType}
+          </option>)}
+        </select></label>
+        <StatementDetails key={statement.id} statement={statement} mode={mode} setMode={setMode} />
+      </>}
+      <h3>해석 범위</h3>
+      <ul>{result.limitations.map(text => <li key={text}>{text}</li>)}</ul>
+    </div>
+  );
+}
+
+export function ExecutionPlanPanel() {
+  const [result, setResult] = useState<PlanResult | null>(null);
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  async function selectFile(file: File) {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    setResult(null);
+    setError('');
+    setStatus(`${file.name} 파일을 분석하고 있습니다.`);
+    try {
+      const plan = await analyzePlan(file, controller.signal);
+      if (!controller.signal.aborted) {
+        setResult(plan);
+        setStatus(`${file.name} 분석이 완료되었습니다.`);
+      }
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setError(`${file.name} · ${cause instanceof Error ? cause.message : '파일 분석에 실패했습니다.'}`);
+        setStatus('');
+      }
+    }
+  }
+
+  return (
+    <section className="panel plan-panel" aria-labelledby="plan-heading">
+      <header className="panel-header"><h2 id="plan-heading">실행계획 파일 분석</h2></header>
+      <div className="analysis-body">
+        <label htmlFor="plan-file">SQL Server 실행계획 (.sqlplan, 최대 10 MiB)</label>
+        <input id="plan-file" type="file" accept=".sqlplan" onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (file) void selectFile(file);
+        }} />
+        <p role="status">{status}</p>
+        {error && <p role="alert" className="error">{error}</p>}
+        {result && <PlanSummary result={result} />}
+      </div>
+    </section>
+  );
+}

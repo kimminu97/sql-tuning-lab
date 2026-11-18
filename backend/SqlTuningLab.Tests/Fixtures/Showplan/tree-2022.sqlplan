@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.571" Build="16.0.1000.6">
+  <!-- Synthetic structure fixture. -->
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtCursor StatementId="5" StatementCompId="12">
+          <CursorPlan>
+            <Operation OperationType="PopulateQuery">
+              <QueryPlan>
+                <RelOp NodeId="0" PhysicalOp="Hash Match" LogicalOp="Inner Join" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0" EstimateRowsWithoutRowGoal="250">
+                  <OutputList/>
+                  <Hash>
+                    <RelOp NodeId="12" PhysicalOp="Merge Join" LogicalOp="Inner Join" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                      <OutputList/>
+                      <Merge>
+                        <RelOp NodeId="4" PhysicalOp="Filter" LogicalOp="Filter" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                          <OutputList/>
+                          <Filter StartupExpression="false">
+                            <RelOp NodeId="8" PhysicalOp="Sort" LogicalOp="Sort" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                              <OutputList/>
+                              <Sort Distinct="false">
+                                <OrderBy><OrderByColumn Ascending="true"><ColumnReference Column="Id"/></OrderByColumn></OrderBy>
+                                <RelOp NodeId="2" PhysicalOp="Index Scan" LogicalOp="Index Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                                  <OutputList/>
+                                  <IndexScan Ordered="false"><Object Table="[Sample]" Index="[IX_Sample]"/></IndexScan>
+                                </RelOp>
+                              </Sort>
+                            </RelOp>
+                            <Predicate><ScalarOperator><Const ConstValue="(1)"/></ScalarOperator></Predicate>
+                          </Filter>
+                        </RelOp>
+                        <RelOp NodeId="5" PhysicalOp="Index Scan" LogicalOp="Index Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                          <OutputList/>
+                          <IndexScan Ordered="false"><Object Table="[Sample]" Index="[IX_Sample]"/></IndexScan>
+                        </RelOp>
+                      </Merge>
+                    </RelOp>
+                    <RelOp NodeId="3" PhysicalOp="Compute Scalar" LogicalOp="Compute Scalar" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                      <OutputList/>
+                      <ComputeScalar>
+                        <RelOp NodeId="1" PhysicalOp="Index Scan" LogicalOp="Index Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                          <OutputList/>
+                          <IndexScan Ordered="false"><Object Table="[Sample]" Index="[IX_Sample]"/></IndexScan>
+                        </RelOp>
+                      </ComputeScalar>
+                    </RelOp>
+                  </Hash>
+                </RelOp>
+              </QueryPlan>
+            </Operation>
+            <Operation OperationType="FetchQuery">
+              <QueryPlan>
+                <RelOp NodeId="0" PhysicalOp="Index Scan" LogicalOp="Index Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                  <OutputList/>
+                  <IndexScan Ordered="false"><Object Table="[Sample]" Index="[IX_Sample]"/></IndexScan>
+                </RelOp>
+              </QueryPlan>
+            </Operation>
+          </CursorPlan>
+        </StmtCursor>
+        <StmtUseDb StatementId="7" Database="[Sample]"/>
+      </Statements>
+    </Batch>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementId="5">
+          <QueryPlan>
+            <RelOp NodeId="0" PhysicalOp="Index Scan" LogicalOp="Index Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList/>
+              <IndexScan Ordered="false"><Object Table="[Sample]" Index="[IX_Sample]"/></IndexScan>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>

@@ -1,0 +1,321 @@
+using System.Globalization;
+using System.Xml;
+using System.Xml.Linq;
+
+namespace SqlTuningLab.Core.ExecutionPlans;
+
+public static class ShowplanParser
+{
+    public const int MaxBytes = 10 * 1024 * 1024;
+    public const int MaxDepth = 128;
+    public const int MaxNodesAndAttributes = 150_000;
+    private static readonly XNamespace Ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+
+    // The endpoint supplies a bounded in-memory stream positioned at zero.
+    public static PlanAnalysis Parse(MemoryStream input, CancellationToken cancellationToken = default)
+    {
+        if (input.Length > MaxBytes) throw new PlanFormatException("파일 크기 제한을 초과했습니다.");
+        if (input.Length == 0) throw new PlanFormatException("빈 파일입니다.");
+        var settings = new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            ValidationType = ValidationType.None,
+            MaxCharactersInDocument = MaxBytes,
+            MaxCharactersFromEntities = MaxBytes,
+            CloseInput = false
+        };
+
+        XElement root;
+        try
+        {
+            input.Position = 0;
+            // Check the entire document before allocating an XML tree.
+            using (var reader = XmlReader.Create(input, settings))
+            {
+                var count = 0;
+                while (reader.Read())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    count += 1 + reader.AttributeCount;
+                    if (reader.Depth > MaxDepth || count > MaxNodesAndAttributes)
+                        throw new PlanFormatException("XML 중첩 깊이 또는 노드 수 제한을 초과했습니다.");
+                }
+            }
+            input.Position = 0;
+            using var safeReader = XmlReader.Create(input, settings);
+            root = XElement.Load(safeReader);
+        }
+        catch (XmlException)
+        {
+            // XmlException may include names, values or paths from the input.
+            throw new PlanFormatException("XML 문법과 파일 인코딩 선언을 확인하세요. DTD는 사용할 수 없습니다.");
+        }
+
+        if (root.Name != Ns + "ShowPlanXML")
+            throw new PlanFormatException("SQL Server ShowPlanXML 루트와 네임스페이스를 확인하세요.");
+        var statements = new List<PlanStatement>();
+        var batches = new List<PlanBatch>();
+        foreach (var batch in root.Elements(Ns + "BatchSequence").Elements(Ns + "Batch"))
+        {
+            var batchAnalysis = new PlanBatch(batches.Count + 1);
+            batches.Add(batchAnalysis);
+            var blocks = batch.Elements(Ns + "Statements");
+            if (!blocks.Any())
+                throw new PlanFormatException("Showplan의 Batch/Statements 구조를 확인하세요.");
+            foreach (var block in blocks)
+                ReadBlock(block, batchAnalysis, statements, cancellationToken);
+        }
+        if (batches.Count == 0)
+            throw new PlanFormatException("Showplan의 BatchSequence/Batch 구조를 확인하세요.");
+
+        var operators = statements.SelectMany(s => s.Operators);
+        var runtime = operators.Any(op => op.CounterCount > 0) ? "present" : operators.Any() ? "absent" : "unknown";
+        return new(new((string?)root.Attribute("Version"), (string?)root.Attribute("Build"), runtime), statements,
+            ["추정 비용은 옵티마이저의 상대 비용입니다. 실제 경과 시간과 병목은 별도로 확인하세요.",
+             "Scan, Seek, Lookup은 접근 방식입니다. 입력 행 수, 반환 결과 및 인덱스 구성과 함께 검토하세요.",
+             "실제 행 수와 실행 횟수는 기록된 작업자별 합계입니다. 병렬 연산자의 실행 횟수에는 여러 작업자의 실행이 포함됩니다. 값이 빠지면 해당 합계는 미기록으로 표시합니다.",
+             "비교 가능한 직렬 연산자에서 실제 평균이 예상의 10배 이상 또는 0.1배 이하이면 차이를 표시합니다. XML 계층은 실행 순서를 의미하지 않습니다.",
+             "Missing Index 영향은 컴파일 시 추정치입니다. 파일만으로는 기존 인덱스 중복, 쓰기 비용과 전체 워크로드 영향을 판단할 수 없습니다."]) { Batches = batches };
+    }
+
+    private static void ReadBlock(XElement block, PlanBatch batch, List<PlanStatement> statements, CancellationToken token)
+    {
+        foreach (var item in block.Elements())
+        {
+            token.ThrowIfCancellationRequested();
+            if (item.Name.Namespace != Ns || item.Name.LocalName is not
+                ("StmtSimple" or "StmtCond" or "StmtCursor" or "StmtReceive" or "StmtUseDb")) continue;
+
+            var index = batch.StatementKeys.Count + 1;
+            var statement = new PlanStatement(statements.Count + 1, batch.BatchIndex, Integer(item, "StatementId"),
+                item.Name.LocalName, (string?)item.Attribute("StatementType"),
+                !string.IsNullOrEmpty((string?)item.Attribute("StatementText")), Number(item, "StatementSubTreeCost"))
+            {
+                StatementKey = $"b{batch.BatchIndex}/s{index}",
+                StatementIndex = index,
+                XmlStatementCompId = Integer(item, "StatementCompId")
+            };
+            statements.Add(statement);
+            batch.StatementKeys.Add(statement.StatementKey);
+            ReadStatementContents(item, statement, batch, statements, token);
+        }
+    }
+
+    private static void ReadStatementContents(XElement parent, PlanStatement statement, PlanBatch batch,
+        List<PlanStatement> statements, CancellationToken token)
+    {
+        foreach (var child in parent.Elements())
+        {
+            if (child.Name.Namespace != Ns) continue;
+            switch (parent.Name.LocalName, child.Name.LocalName)
+            {
+                case ("StmtSimple" or "Condition" or "Operation", "QueryPlan"):
+                    ReadQueryPlan(child, statement, token);
+                    break;
+                case ("Then" or "Else" or "UDF" or "StoredProc", "Statements"):
+                    ReadBlock(child, batch, statements, token);
+                    break;
+                case ("StmtCond", "Condition" or "Then" or "Else"):
+                case ("StmtCursor", "CursorPlan"):
+                case ("StmtReceive", "ReceivePlan"):
+                case ("CursorPlan" or "ReceivePlan", "Operation"):
+                case ("StmtSimple", "UDF" or "StoredProc"):
+                case ("Condition" or "Operation", "UDF"):
+                    ReadStatementContents(child, statement, batch, statements, token);
+                    break;
+            }
+        }
+    }
+
+    private static void ReadQueryPlan(XElement element, PlanStatement statement, CancellationToken token)
+    {
+        var index = statement.QueryPlans.Count + 1;
+        var plan = new PlanQuery($"{statement.StatementKey}/p{index}", index,
+            (string?)element.Parent?.Attribute("OperationType"), Integer(element, "QueryVariantID"));
+        statement.QueryPlans.Add(plan);
+
+        foreach (var warnings in element.Elements(Ns + "Warnings"))
+            ReadWarnings(warnings, null, statement.Warnings);
+        foreach (var group in element.Elements(Ns + "MissingIndexes").Elements(Ns + "MissingIndexGroup"))
+            foreach (var missing in group.Elements(Ns + "MissingIndex"))
+                statement.MissingIndexes.Add(new((string?)missing.Attribute("Database"),
+                    (string?)missing.Attribute("Schema"), (string?)missing.Attribute("Table"), Number(group, "Impact"),
+                    Columns(missing, "EQUALITY"), Columns(missing, "INEQUALITY"), Columns(missing, "INCLUDE")));
+        foreach (var root in element.Elements(Ns + "RelOp"))
+            ReadRelOp(root, statement, plan, null, false, token);
+    }
+
+    private static void ReadRelOp(XElement element, PlanStatement statement, PlanQuery plan, PlanOperator? parent,
+        bool contextDependent, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var siblings = parent?.ChildOperatorKeys ?? plan.RootOperatorKeys;
+        var op = ReadOperator(element, statement.Id, parent is null, contextDependent) with
+        {
+            StatementKey = statement.StatementKey,
+            PlanKey = plan.PlanKey,
+            OperatorKey = $"{plan.PlanKey}/o{plan.OperatorKeys.Count + 1}",
+            ParentOperatorKey = parent?.OperatorKey,
+            Depth = parent is null ? 0 : parent.Depth + 1,
+            SiblingOrder = siblings.Count + 1
+        };
+        siblings.Add(op.OperatorKey);
+        plan.OperatorKeys.Add(op.OperatorKey);
+        statement.Operators.Add(op);
+
+        foreach (var warning in element.Elements(Ns + "Warnings"))
+        {
+            var start = statement.Warnings.Count;
+            ReadWarnings(warning, op.NodeId, statement.Warnings);
+            for (var i = start; i < statement.Warnings.Count; i++)
+                op.WarningKinds.Add(statement.Warnings[i].Kind);
+        }
+
+        foreach (var wrapper in element.Elements().Where(IsOperatorBody))
+        {
+            var inputIndex = 0;
+            foreach (var part in wrapper.Elements().Where(e => e.Name.Namespace == Ns))
+            {
+                if (part.Name == Ns + "RelOp")
+                {
+                    var loopsInner = wrapper.Name == Ns + "NestedLoops" && inputIndex > 0;
+                    ReadRelOp(part, statement, plan, op, contextDependent || loopsInner, token);
+                    inputIndex++;
+                }
+                else
+                {
+                    foreach (var subquery in ScalarSubqueryInputs(part))
+                        ReadRelOp(subquery, statement, plan, op, true, token);
+                }
+            }
+        }
+    }
+
+    // The operator body is the choice under RelOpType in the Showplan XSD.
+    private static bool IsOperatorBody(XElement element) => element.Name.Namespace == Ns && element.Name.LocalName is
+        "AdaptiveJoin" or "Apply" or "Assert" or "BatchHashTableBuild" or "Bitmap" or "Collapse" or "ComputeScalar"
+        or "Concat" or "ConstantScan" or "ConstTableGet" or "CreateIndex" or "Delete" or "DeletedScan" or "Extension"
+        or "ExternalSelect" or "ExtExtractScan" or "Filter" or "ForeignKeyReferencesCheck" or "GbAgg" or "GbApply"
+        or "Generic" or "Get" or "Hash" or "IndexScan" or "InsertedScan" or "Insert" or "Join" or "LocalCube"
+        or "LogRowScan" or "Merge" or "MergeInterval" or "Move" or "NestedLoops" or "OnlineIndex" or "Parallelism"
+        or "ParameterTableScan" or "PrintDataflow" or "Project" or "Put" or "RemoteFetch" or "RemoteModify"
+        or "RemoteQuery" or "RemoteRange" or "RemoteScan" or "RowCountSpool" or "ScalarInsert" or "Segment"
+        or "Sequence" or "SequenceProject" or "SimpleUpdate" or "Sort" or "Split" or "Spool" or "StreamAggregate"
+        or "Switch" or "TableScan" or "TableValuedFunction" or "Top" or "TopSort" or "Update" or "Union"
+        or "UnionAll" or "WindowSpool" or "WindowAggregate" or "XcsScan";
+
+    private static IEnumerable<XElement> ScalarSubqueryInputs(XElement element)
+    {
+        if (element.Name.Namespace != Ns || element.Name.LocalName is "RelOp" or "InternalInfo" or "QueryPlan")
+            yield break;
+
+        foreach (var child in element.Elements())
+        {
+            if (child.Name == Ns + "RelOp" && element.Name == Ns + "Subquery" && element.Parent?.Name == Ns + "ScalarOperator")
+                yield return child;
+            else
+                foreach (var node in ScalarSubqueryInputs(child))
+                    yield return node;
+        }
+    }
+
+    private static string[] Columns(XElement index, string usage) =>
+        index.Elements(Ns + "ColumnGroup").Where(g => (string?)g.Attribute("Usage") == usage)
+            .Elements(Ns + "Column").Attributes("Name").Select(a => a.Value).ToArray();
+
+    private static void ReadWarnings(XElement warnings, int? node, List<PlanWarning> output)
+    {
+        foreach (var flag in new[] { "NoJoinPredicate", "SpatialGuess", "UnmatchedIndexes", "FullUpdateForOnlineIndexBuild" })
+            if ((string?)warnings.Attribute(flag) is "true" or "1") output.Add(new(node, flag));
+        foreach (var child in warnings.Elements().Where(e => e.Name.Namespace == Ns))
+            output.Add(new(node, child.Name.LocalName)); // Payloads can contain expressions or literal values.
+    }
+
+    private static PlanOperator ReadOperator(XElement op, int statement, bool isRoot, bool contextDependent)
+    {
+        var physical = (string?)op.Attribute("PhysicalOp");
+        var logical = (string?)op.Attribute("LogicalOp");
+        var lookup = (string?)op.Element(Ns + "IndexScan")?.Attribute("Lookup") is "true" or "1";
+        var category = physical switch
+        {
+            "Key Lookup" => "Key Lookup",
+            "Clustered Index Seek" when lookup || logical == "Key Lookup" => "Key Lookup",
+            "Table Scan" or "Clustered Index Scan" or "Index Scan" or "Clustered Index Seek" or "Index Seek"
+                or "Sort" or "Hash Match" or "Nested Loops" or "Merge Join"
+                or "Filter" or "Compute Scalar" or "Parallelism" => physical,
+            _ => "기타"
+        };
+        var counters = op.Elements(Ns + "RunTimeInformation").Elements(Ns + "RunTimeCountersPerThread").ToArray();
+        var rows = Sum(counters, "ActualRows");
+        var executions = Sum(counters, "ActualExecutions");
+        var endOfScans = Sum(counters, "ActualEndOfScans");
+        var estimate = Number(op, "EstimateRows");
+        var serial = (string?)op.Attribute("Parallel") is "false" or "0" && counters.Length == 1 &&
+            Integer(counters[0], "Thread") == 0 && counters[0].Attribute("BrickId") is null;
+        var exchange = physical == "Parallelism" || op.Element(Ns + "Parallelism") is not null;
+        double? average = serial && !exchange && rows.HasValue && executions > 0
+            ? (double)(rows.Value / executions.Value) : null;
+
+        var rebinds = Number(op, "EstimateRebinds");
+        var rewinds = Number(op, "EstimateRewinds");
+        var limitation = true switch
+        {
+            _ when counters.Length == 0 || !rows.HasValue || !executions.HasValue => "실제 행 또는 실행 횟수 미기록",
+            _ when exchange => "병렬 교환 연산자",
+            _ when !serial => "직렬 단일 작업자로 확인할 수 없음",
+            _ when executions == 0 => "실행 횟수 0",
+            _ when contextDependent => "Nested Loops 내부 입력 또는 스칼라 하위 쿼리",
+            _ when rebinds > 0 || rewinds > 0 || Counter(counters[0], "ActualRebinds") > 0 ||
+                Counter(counters[0], "ActualRewinds") > 0 => "재바인드 또는 되감기가 있는 실행",
+            _ when executions > 1 && (!isRoot || rebinds != 0 || rewinds != 0) => "반복 실행의 비교 기준 불명확",
+            _ when endOfScans < executions => "기록된 스캔 종료 횟수가 실행 횟수보다 적음",
+            _ when !(estimate > 0) => "양수 예상 행 수 미기록",
+            _ => null
+        };
+        var ratio = limitation is null ? average / estimate : null;
+        if (ratio is double value && !double.IsFinite(value))
+        {
+            ratio = null;
+            limitation = "비교 비율 계산 범위 초과";
+        }
+        return new(statement, Integer(op, "NodeId"), physical, logical, category, estimate,
+            Number(op, "EstimatedTotalSubtreeCost"), counters.Length,
+            rows?.ToString(CultureInfo.InvariantCulture), executions?.ToString(CultureInfo.InvariantCulture),
+            Sum(counters, "ActualRowsRead")?.ToString(CultureInfo.InvariantCulture), average, ratio, ratio is >= 10 or <= 0.1)
+        {
+            EstimateRowsWithoutRowGoal = Number(op, "EstimateRowsWithoutRowGoal"),
+            ActualEndOfScans = endOfScans?.ToString(CultureInfo.InvariantCulture),
+            ComparisonLimitation = limitation,
+            WorkerCounters = counters.Select(c => new PlanWorkerCounter(Integer(c, "Thread"), Integer(c, "BrickId"),
+                Counter(c, "ActualRows")?.ToString(CultureInfo.InvariantCulture),
+                Counter(c, "ActualExecutions")?.ToString(CultureInfo.InvariantCulture),
+                Counter(c, "ActualRowsRead")?.ToString(CultureInfo.InvariantCulture),
+                Counter(c, "ActualEndOfScans")?.ToString(CultureInfo.InvariantCulture))).ToArray()
+        };
+    }
+
+    private static decimal? Sum(XElement[] counters, string name)
+    {
+        if (counters.Length == 0) return null;
+        decimal sum = 0;
+        foreach (var counter in counters)
+        {
+            var value = Counter(counter, name);
+            if (!value.HasValue) return null;
+            sum += value.Value;
+        }
+        return sum;
+    }
+
+    private static ulong? Counter(XElement element, string name) =>
+        ulong.TryParse(((string?)element.Attribute(name))?.Trim(), NumberStyles.AllowLeadingSign,
+            CultureInfo.InvariantCulture, out var value) ? value : null;
+
+    private static int? Integer(XElement element, string name) =>
+        int.TryParse((string?)element.Attribute(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : null;
+
+    private static double? Number(XElement element, string name) =>
+        double.TryParse((string?)element.Attribute(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+            && double.IsFinite(value) && value >= 0 ? value : null;
+}

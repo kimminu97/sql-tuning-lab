@@ -1,0 +1,96 @@
+export const maxPlanBytes = 10 * 1024 * 1024;
+
+export interface PlanOperator {
+  statementId: number;
+  nodeId: number | null;
+  physicalOp: string | null;
+  logicalOp: string | null;
+  category: string;
+  estimateRows: number | null;
+  estimatedTotalSubtreeCost: number | null;
+  counterCount: number;
+  actualRows: string | null;
+  actualExecutions: string | null;
+  actualRowsRead: string | null;
+  actualRowsPerExecution: number | null;
+  actualToEstimatedRatio: number | null;
+  reviewCardinality: boolean;
+  operatorKey?: string;
+  statementKey?: string;
+  planKey?: string;
+  parentOperatorKey?: string | null;
+  childOperatorKeys?: string[];
+  depth?: number;
+  siblingOrder?: number;
+  estimateRowsWithoutRowGoal?: number | null;
+  actualEndOfScans?: string | null;
+  comparisonLimitation?: string | null;
+  warningKinds?: string[];
+  workerCounters?: {
+    thread: number | null; brickId: number | null; actualRows: string | null;
+    actualExecutions: string | null; actualRowsRead: string | null; actualEndOfScans: string | null;
+  }[];
+}
+
+export interface QueryPlan {
+  planKey: string;
+  planIndex: number;
+  operationType: string | null;
+  queryVariantId: number | null;
+  rootOperatorKeys: string[];
+  operatorKeys: string[];
+}
+
+export interface PlanStatement {
+  id: number;
+  batch: number;
+  xmlStatementId: number | null;
+  elementType: string;
+  statementType: string | null;
+  hasStatementText: boolean;
+  estimatedCost: number | null;
+  statementKey?: string;
+  statementIndex?: number;
+  xmlStatementCompId?: number | null;
+  queryPlans?: QueryPlan[];
+  operators: PlanOperator[];
+  warnings: { nodeId: number | null; kind: string }[];
+  missingIndexes: {
+    database: string | null; schema: string | null; table: string | null; estimatedImpact: number | null;
+    equality: string[]; inequality: string[]; include: string[];
+  }[];
+}
+
+export interface PlanResult {
+  planInformation: { version: string | null; build: string | null; runtimeStatus: 'present' | 'absent' | 'unknown' };
+  statements: PlanStatement[];
+  batches?: { batchIndex: number; statementKeys: string[] }[];
+  limitations: string[];
+}
+
+export async function analyzePlan(file: File, signal: AbortSignal): Promise<PlanResult> {
+  if (!file.name.toLowerCase().endsWith('.sqlplan')) throw new Error('.sqlplan 파일을 선택하세요.');
+  if (!file.size) throw new Error('빈 파일입니다.');
+  if (file.size > maxPlanBytes) throw new Error('파일은 최대 10 MiB까지 분석할 수 있습니다.');
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await file.arrayBuffer();
+  } catch {
+    throw new Error('파일을 읽을 수 없습니다. 파일을 다시 선택하세요.');
+  }
+
+  let response: Response;
+  try {
+    response = await fetch('/api/execution-plan/analyze', {
+      method: 'POST', mode: 'same-origin', redirect: 'error',
+      headers: { 'Content-Type': 'application/xml' }, body: bytes, signal,
+    });
+  } catch {
+    throw new Error('로컬 실행계획 API에 연결할 수 없습니다.');
+  }
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.message ?? '실행계획 분석 요청에 실패했습니다.');
+  }
+  return response.json();
+}

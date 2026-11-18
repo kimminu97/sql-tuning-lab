@@ -1,0 +1,58 @@
+namespace SqlTuningLab.Core.ExecutionPlans;
+
+public record PlanInformation(string? Version, string? Build, string RuntimeStatus);
+public record PlanAnalysis(PlanInformation PlanInformation, IReadOnlyList<PlanStatement> Statements,
+    IReadOnlyList<string> Limitations)
+{
+    public IReadOnlyList<PlanBatch> Batches { get; init; } = [];
+}
+
+public record PlanBatch(int BatchIndex)
+{
+    public List<string> StatementKeys { get; } = [];
+}
+
+public record PlanStatement(int Id, int Batch, int? XmlStatementId, string ElementType, string? StatementType,
+    bool HasStatementText, double? EstimatedCost)
+{
+    public string StatementKey { get; init; } = "";
+    public int StatementIndex { get; init; }
+    public int? XmlStatementCompId { get; init; }
+    public List<PlanQuery> QueryPlans { get; } = [];
+    public List<PlanOperator> Operators { get; } = [];
+    public List<PlanWarning> Warnings { get; } = [];
+    public List<MissingIndex> MissingIndexes { get; } = [];
+}
+
+public record PlanQuery(string PlanKey, int PlanIndex, string? OperationType, int? QueryVariantId)
+{
+    public List<string> RootOperatorKeys { get; } = [];
+    public List<string> OperatorKeys { get; } = [];
+}
+
+public record PlanOperator(int StatementId, int? NodeId, string? PhysicalOp, string? LogicalOp,
+    string Category, double? EstimateRows, double? EstimatedTotalSubtreeCost, int CounterCount,
+    string? ActualRows, string? ActualExecutions, string? ActualRowsRead,
+    double? ActualRowsPerExecution, double? ActualToEstimatedRatio, bool ReviewCardinality)
+{
+    public string OperatorKey { get; init; } = "";
+    public string StatementKey { get; init; } = "";
+    public string PlanKey { get; init; } = "";
+    public string? ParentOperatorKey { get; init; }
+    public List<string> ChildOperatorKeys { get; } = [];
+    public int Depth { get; init; }
+    public int SiblingOrder { get; init; }
+    public double? EstimateRowsWithoutRowGoal { get; init; }
+    public string? ActualEndOfScans { get; init; }
+    public string? ComparisonLimitation { get; init; }
+    public IReadOnlyList<PlanWorkerCounter> WorkerCounters { get; init; } = [];
+    public List<string> WarningKinds { get; } = [];
+}
+
+public record PlanWorkerCounter(int? Thread, int? BrickId, string? ActualRows, string? ActualExecutions,
+    string? ActualRowsRead, string? ActualEndOfScans);
+public record PlanWarning(int? NodeId, string Kind);
+public record MissingIndex(string? Database, string? Schema, string? Table, double? EstimatedImpact,
+    string[] Equality, string[] Inequality, string[] Include);
+
+public sealed class PlanFormatException(string message) : Exception(message);

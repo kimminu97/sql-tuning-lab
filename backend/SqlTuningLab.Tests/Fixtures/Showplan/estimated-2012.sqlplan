@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.2" Build="11.0.2100.60">
+  <!-- Synthetic schema fixture. No database was accessed. -->
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementId="1" StatementType="SELECT">
+          <QueryPlan>
+            <RelOp NodeId="0" PhysicalOp="Clustered Index Scan" LogicalOp="Clustered Index Scan" Parallel="false" EstimateRows="100" EstimatedTotalSubtreeCost="0.25" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList />
+              <IndexScan Ordered="false">
+                <Object Table="[SampleA]" Index="[PK_A]" />
+              </IndexScan>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>

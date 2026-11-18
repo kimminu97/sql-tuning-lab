@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.571" Build="16.0.1000.6">
+  <!-- Synthetic schema fixture. No database was accessed. -->
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementId="1" StatementType="SELECT" StatementText="SELECT @synthetic_secret FROM dbo.SampleA" StatementSubTreeCost="0.25">
+          <QueryPlan>
+            <MissingIndexes>
+              <MissingIndexGroup Impact="68.25">
+                <MissingIndex Database="[SampleDb]" Schema="[dbo]" Table="[SampleA]">
+                  <ColumnGroup Usage="EQUALITY">
+                    <Column Name="[Kind]" ColumnId="1" />
+                  </ColumnGroup>
+                  <ColumnGroup Usage="INEQUALITY">
+                    <Column Name="[Stamp]" ColumnId="2" />
+                  </ColumnGroup>
+                  <ColumnGroup Usage="INCLUDE">
+                    <Column Name="[Label]" ColumnId="3" />
+                  </ColumnGroup>
+                </MissingIndex>
+              </MissingIndexGroup>
+            </MissingIndexes>
+            <RelOp NodeId="0" PhysicalOp="Table Scan" LogicalOp="Table Scan" Parallel="false" EstimateRows="100" EstimatedTotalSubtreeCost="0.25" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList />
+              <RunTimeInformation>
+                <RunTimeCountersPerThread Thread="0" ActualRows="20000" ActualExecutions="2" ActualEndOfScans="2" ActualRowsRead="22000" />
+              </RunTimeInformation>
+              <TableScan Ordered="false">
+                <Object Database="[SampleDb]" Schema="[dbo]" Table="[SampleA]" />
+              </TableScan>
+            </RelOp>
+            <ParameterList>
+              <ColumnReference Column="@synthetic_secret" ParameterCompiledValue="synthetic_private_value" />
+            </ParameterList>
+          </QueryPlan>
+        </StmtSimple>
+        <StmtSimple StatementId="2" StatementType="SELECT" StatementSubTreeCost="0.5">
+          <QueryPlan>
+            <RelOp NodeId="0" PhysicalOp="Nested Loops" LogicalOp="Inner Join" Parallel="true" EstimateRows="100" EstimatedTotalSubtreeCost="0.25" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList />
+              <Warnings NoJoinPredicate="true" />
+              <NestedLoops Optimized="false">
+                <RelOp NodeId="1" PhysicalOp="Index Seek" LogicalOp="Index Seek" Parallel="true" EstimateRows="100" EstimatedTotalSubtreeCost="0.25" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                  <OutputList />
+                  <RunTimeInformation>
+                    <RunTimeCountersPerThread Thread="1" ActualRows="20" ActualExecutions="1" ActualEndOfScans="1" ActualRowsRead="21" />
+                    <RunTimeCountersPerThread Thread="2" ActualRows="0" ActualExecutions="1" ActualEndOfScans="1" />
+                  </RunTimeInformation>
+                  <IndexScan Ordered="true">
+                    <Object Table="[SampleB]" Index="[IX_B]" />
+                  </IndexScan>
+                </RelOp>
+                <RelOp NodeId="2" PhysicalOp="Clustered Index Seek" LogicalOp="Clustered Index Seek" Parallel="false" EstimateRows="100" EstimatedTotalSubtreeCost="0.25" AvgRowSize="12" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                  <OutputList />
+                  <RunTimeInformation>
+                    <RunTimeCountersPerThread Thread="0" ActualRows="0" ActualExecutions="0" ActualEndOfScans="0" />
+                  </RunTimeInformation>
+                  <IndexScan Ordered="true" Lookup="true">
+                    <Object Table="[SampleC]" Index="[PK_C]" />
+                  </IndexScan>
+                </RelOp>
+              </NestedLoops>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>
