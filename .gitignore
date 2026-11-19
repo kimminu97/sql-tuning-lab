@@ -44,3 +44,5 @@ tmp/
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/tree-2022.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/comparison-before.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/comparison-after.sqlplan
+!/backend/SqlTuningLab.Tests/Fixtures/Showplan/matching-before.sqlplan
+!/backend/SqlTuningLab.Tests/Fixtures/Showplan/matching-after.sqlplan

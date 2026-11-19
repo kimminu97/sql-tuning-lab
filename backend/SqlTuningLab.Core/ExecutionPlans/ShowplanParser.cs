@@ -17,7 +17,7 @@ public static class ShowplanParser
 
     // The optional observer consumes text in-process. StatementText is never added to the response model.
     internal static PlanAnalysis Parse(MemoryStream input, CancellationToken cancellationToken,
-        Action<PlanStatement, string?, bool>? observeStatement)
+        Action<PlanStatement, string?, bool>? observeStatement, OperatorEvidencePool? evidence = null)
     {
         if (input.Length > MaxBytes) throw new PlanFormatException("파일 크기 제한을 초과했습니다.");
         if (input.Length == 0) throw new PlanFormatException("빈 파일입니다.");
@@ -69,7 +69,7 @@ public static class ShowplanParser
             if (!blocks.Any())
                 throw new PlanFormatException("Showplan의 Batch/Statements 구조를 확인하세요.");
             foreach (var block in blocks)
-                ReadBlock(block, batchAnalysis, statements, cancellationToken, observeStatement, topLevel: true);
+                ReadBlock(block, batchAnalysis, statements, cancellationToken, observeStatement, evidence, topLevel: true);
         }
         if (batches.Count == 0)
             throw new PlanFormatException("Showplan의 BatchSequence/Batch 구조를 확인하세요.");
@@ -85,7 +85,7 @@ public static class ShowplanParser
     }
 
     private static void ReadBlock(XElement block, PlanBatch batch, List<PlanStatement> statements, CancellationToken token,
-        Action<PlanStatement, string?, bool>? observeStatement, bool topLevel)
+        Action<PlanStatement, string?, bool>? observeStatement, OperatorEvidencePool? evidence, bool topLevel)
     {
         foreach (var item in block.Elements())
         {
@@ -106,12 +106,13 @@ public static class ShowplanParser
             statements.Add(statement);
             batch.StatementKeys.Add(statement.StatementKey);
             observeStatement?.Invoke(statement, text, topLevel);
-            ReadStatementContents(item, statement, batch, statements, token, observeStatement);
+            ReadStatementContents(item, statement, batch, statements, token, observeStatement, evidence);
         }
     }
 
     private static void ReadStatementContents(XElement parent, PlanStatement statement, PlanBatch batch,
-        List<PlanStatement> statements, CancellationToken token, Action<PlanStatement, string?, bool>? observeStatement)
+        List<PlanStatement> statements, CancellationToken token, Action<PlanStatement, string?, bool>? observeStatement,
+        OperatorEvidencePool? evidence)
     {
         foreach (var child in parent.Elements())
         {
@@ -119,10 +120,10 @@ public static class ShowplanParser
             switch (parent.Name.LocalName, child.Name.LocalName)
             {
                 case ("StmtSimple" or "Condition" or "Operation", "QueryPlan"):
-                    ReadQueryPlan(child, statement, token);
+                    ReadQueryPlan(child, statement, token, evidence);
                     break;
                 case ("Then" or "Else" or "UDF" or "StoredProc", "Statements"):
-                    ReadBlock(child, batch, statements, token, observeStatement, topLevel: false);
+                    ReadBlock(child, batch, statements, token, observeStatement, evidence, topLevel: false);
                     break;
                 case ("StmtCond", "Condition" or "Then" or "Else"):
                 case ("StmtCursor", "CursorPlan"):
@@ -130,13 +131,14 @@ public static class ShowplanParser
                 case ("CursorPlan" or "ReceivePlan", "Operation"):
                 case ("StmtSimple", "UDF" or "StoredProc"):
                 case ("Condition" or "Operation", "UDF"):
-                    ReadStatementContents(child, statement, batch, statements, token, observeStatement);
+                    ReadStatementContents(child, statement, batch, statements, token, observeStatement, evidence);
                     break;
             }
         }
     }
 
-    private static void ReadQueryPlan(XElement element, PlanStatement statement, CancellationToken token)
+    private static void ReadQueryPlan(XElement element, PlanStatement statement, CancellationToken token,
+        OperatorEvidencePool? evidence)
     {
         var index = statement.QueryPlans.Count + 1;
         var time = element.Element(Ns + "QueryTimeStats");
@@ -155,11 +157,11 @@ public static class ShowplanParser
                     (string?)missing.Attribute("Schema"), (string?)missing.Attribute("Table"), Number(group, "Impact"),
                     Columns(missing, "EQUALITY"), Columns(missing, "INEQUALITY"), Columns(missing, "INCLUDE")));
         foreach (var root in element.Elements(Ns + "RelOp"))
-            ReadRelOp(root, statement, plan, null, false, token);
+            ReadRelOp(root, statement, plan, null, false, token, evidence);
     }
 
     private static void ReadRelOp(XElement element, PlanStatement statement, PlanQuery plan, PlanOperator? parent,
-        bool contextDependent, CancellationToken token)
+        bool contextDependent, CancellationToken token, OperatorEvidencePool? evidence)
     {
         token.ThrowIfCancellationRequested();
         var siblings = parent?.ChildOperatorKeys ?? plan.RootOperatorKeys;
@@ -170,7 +172,8 @@ public static class ShowplanParser
             OperatorKey = $"{plan.PlanKey}/o{plan.OperatorKeys.Count + 1}",
             ParentOperatorKey = parent?.OperatorKey,
             Depth = parent is null ? 0 : parent.Depth + 1,
-            SiblingOrder = siblings.Count + 1
+            SiblingOrder = siblings.Count + 1,
+            ComparisonEvidence = evidence?.Read(element, element.Elements().Where(IsOperatorBody))
         };
         siblings.Add(op.OperatorKey);
         plan.OperatorKeys.Add(op.OperatorKey);
@@ -192,13 +195,13 @@ public static class ShowplanParser
                 if (part.Name == Ns + "RelOp")
                 {
                     var loopsInner = wrapper.Name == Ns + "NestedLoops" && inputIndex > 0;
-                    ReadRelOp(part, statement, plan, op, contextDependent || loopsInner, token);
+                    ReadRelOp(part, statement, plan, op, contextDependent || loopsInner, token, evidence);
                     inputIndex++;
                 }
                 else
                 {
                     foreach (var subquery in ScalarSubqueryInputs(part))
-                        ReadRelOp(subquery, statement, plan, op, true, token);
+                        ReadRelOp(subquery, statement, plan, op, true, token, evidence);
                 }
             }
         }

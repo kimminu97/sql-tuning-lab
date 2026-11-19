@@ -53,6 +53,8 @@ public record PlanOperator(int StatementId, int? NodeId, string? PhysicalOp, str
     public string? ComparisonLimitation { get; init; }
     public IReadOnlyList<PlanWorkerCounter> WorkerCounters { get; init; } = [];
     public List<string> WarningKinds { get; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OperatorComparisonEvidence? ComparisonEvidence { get; init; }
 }
 
 public record PlanWorkerCounter(int? Thread, int? BrickId, string? ActualRows, string? ActualExecutions,

@@ -48,15 +48,18 @@ const GraphScene = memo(function GraphScene({ layout, selected, focus }: { layou
   );
 });
 
-function GraphViewport({ layout, review, initialOperatorKey, onSelectOperator }: {
+function GraphViewport({ layout, review, selectedOperatorKey, onSelectOperator }: {
   layout: GraphLayout; review?: OperatorReview; onSelectOperator?: (op: PlanOperator) => void;
-  initialOperatorKey?: string;
+  selectedOperatorKey?: string;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const hintId = useId();
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   const [manual, setManual] = useState<View | null>(null);
-  const [selected, setSelected] = useState(() => layout.nodes.find(node => node.key === initialOperatorKey) ?? layout.nodes[0]);
+  const [internalSelection, setSelected] = useState(layout.nodes[0]);
+  const externalSelection = useMemo(() => selectedOperatorKey
+    ? layout.nodes.find(node => node.key === selectedOperatorKey) : undefined, [layout, selectedOperatorKey]);
+  const selected = externalSelection ?? internalSelection;
   const [focus, setFocus] = useState(selected.key);
   const drag = useRef<{ pointerId: number; x: number; y: number; view: View } | null>(null);
   const fit = fitView(layout, size);
@@ -90,6 +93,14 @@ function GraphViewport({ layout, review, initialOperatorKey, onSelectOperator }:
     return { scale, x: size.width / 2 - (node.x + nodeWidth / 2) * scale,
       y: size.height / 2 - (node.y + nodeHeight / 2) * scale };
   }
+
+  useLayoutEffect(() => {
+    if (!selectedOperatorKey || !size.width) return;
+    const left = view.x + selected.x * view.scale;
+    const top = view.y + selected.y * view.scale;
+    if (left < 0 || top < 0 || left + nodeWidth * view.scale > size.width ||
+      top + nodeHeight * view.scale > size.height) setManual(center(selected, view.scale));
+  }, [selectedOperatorKey, size.width, size.height]);
 
   function focusNode(node: GraphLayout['nodes'][number], keyboard: boolean) {
     setFocus(node.key);
@@ -183,9 +194,9 @@ function GraphViewport({ layout, review, initialOperatorKey, onSelectOperator }:
   );
 }
 
-export function ExecutionPlanGraph({ plan, operators, review, initialOperatorKey, onSelectOperator }: {
+export function ExecutionPlanGraph({ plan, operators, review, selectedOperatorKey, onSelectOperator }: {
   plan: QueryPlan; operators: ReadonlyMap<string, PlanOperator>; review?: OperatorReview;
-  initialOperatorKey?: string;
+  selectedOperatorKey?: string;
   onSelectOperator?: (op: PlanOperator) => void;
 }) {
   const graph = useMemo(() => {
@@ -199,5 +210,5 @@ export function ExecutionPlanGraph({ plan, operators, review, initialOperatorKey
   if (graph.kind === 'invalid') return <p role="alert">그래프를 표시할 수 없습니다. {graph.reason}</p>;
   if (graph.layout.nodes.length === 0) return <p role="status">그래프에 표시할 연산자가 없습니다.</p>;
   return <GraphViewport layout={graph.layout} review={review}
-    initialOperatorKey={initialOperatorKey} onSelectOperator={onSelectOperator} />;
+    selectedOperatorKey={selectedOperatorKey} onSelectOperator={onSelectOperator} />;
 }

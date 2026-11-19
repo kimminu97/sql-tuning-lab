@@ -45,9 +45,10 @@ npm.cmd run dev
 
 1. **실행계획 비교**에서 **튜닝 전**과 **튜닝 후** 파일을 각각 선택합니다. 연습하려면 [전 합성 계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/comparison-before.sqlplan)과 [후 합성 계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/comparison-after.sqlplan)을 사용합니다.
 2. 전후 문장을 선택합니다. 양쪽에서 텍스트가 유일하게 정확히 일치하면 자동 연결합니다. 텍스트가 다르거나 빠져 있으면 후 문장을 직접 선택할 수 있습니다.
-3. 문장 요약과 연산자 유형별 변화 표를 확인합니다. 각 쪽의 **그래프 열기**에서 노드를 직접 선택하면 두 연산자의 속성을 나란히 볼 수 있습니다.
+3. 각 쪽의 **QueryPlan 선택**과 **그래프 열기**를 사용합니다. **연산자 대응**에서 후보와 근거를 확인하거나 전후 노드를 각각 선택합니다. [전 합성 계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/matching-before.sqlplan)과 [후 합성 계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/matching-after.sqlplan)에서 구조적 후보와 보류 사례를 함께 볼 수 있습니다.
+4. **후보 노드 선택**을 누르면 두 그래프에서 해당 노드가 강조됩니다. 아래 표에서 유형, 개체·인덱스, 조건 XML, 추정·실제 기록을 대조합니다. 검토한 관계는 **선택한 두 노드 대응 확인**으로 기록하고 **대응 해제**로 지울 수 있습니다. 파일, 문장 또는 QueryPlan을 바꾸면 확인 관계가 초기화됩니다.
 
-차이는 후 값에서 전 값을 뺀 값입니다. 추정 비용과 실제 기록을 구분하고, 실행 조건이나 카운터 기준을 확인하기 어려운 경우 비교를 보류합니다. [비교 기준과 SSMS 대조 체크리스트](docs/phase6/execution-plan-comparison-design.md)
+수치 차이는 후 값에서 전 값을 뺀 값입니다. 추정 비용과 실제 기록을 구분하고, 실행 조건이나 카운터 기준을 확인하기 어려운 경우 비교를 보류합니다. 구조적 후보는 대응을 검토할 근거를 제공합니다. [연산자 대응 기준과 SSMS 대조 체크리스트](docs/phase6/operator-matching-design.md) · [문장 및 런타임 비교 기준](docs/phase6/execution-plan-comparison-design.md)
 
 ## Windows에서 검증
 

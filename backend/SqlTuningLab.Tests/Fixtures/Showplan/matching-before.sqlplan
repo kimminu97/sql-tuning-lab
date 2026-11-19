@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.571" Build="16.0.1000.6">
+  <!-- Synthetic operator matching fixture. -->
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementType="SELECT" StatementId="1" StatementText="SELECT Orders.Id, People.Id FROM dbo.Orders CROSS JOIN dbo.People">
+          <QueryPlan>
+            <RelOp NodeId="10" PhysicalOp="Nested Loops" LogicalOp="Inner Join" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="1" AvgRowSize="16" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList>
+                <ColumnReference Database="[REVIEW_DB_6B]" Schema="[dbo]" Table="[Orders]" Column="Id"/>
+                <ColumnReference Database="[REVIEW_DB_6B]" Schema="[dbo]" Table="[People]" Column="Id"/>
+              </OutputList>
+              <NestedLoops Optimized="false">
+                <RelOp NodeId="7" PhysicalOp="Index Scan" LogicalOp="Index Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="1" AvgRowSize="16" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                  <OutputList>
+                    <ColumnReference Database="[REVIEW_DB_6B]" Schema="[dbo]" Table="[Orders]" Column="Id"/>
+                  </OutputList>
+                  <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualRows="10" ActualRowsRead="500" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" /></RunTimeInformation>
+                  <IndexScan Ordered="true">
+                    <Object Database="[REVIEW_DB_6B]" Schema="[dbo]" Table="[Orders]" Index="[IX_Before]"/>
+                    <Predicate>
+                      <ScalarOperator>
+                        <Compare CompareOp="EQ">
+                          <ScalarOperator>
+                            <Identifier>
+                              <ColumnReference Database="[REVIEW_DB_6B]" Schema="[dbo]" Table="[Orders]" Column="Id"/>
+                            </Identifier>
+                          </ScalarOperator>
+                          <ScalarOperator><Const ConstValue="'REVIEW_LITERAL_6B'"/></ScalarOperator>
+                        </Compare>
+                      </ScalarOperator>
+                    </Predicate>
+                  </IndexScan>
+                </RelOp>
+                <RelOp NodeId="3" PhysicalOp="Table Scan" LogicalOp="Table Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="1" AvgRowSize="16" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                  <OutputList>
+                    <ColumnReference Database="[REVIEW_DB_6B]" Schema="[dbo]" Table="[People]" Column="Id"/>
+                  </OutputList>
+                  <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualRows="0" ActualRowsRead="100" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" /></RunTimeInformation>
+                  <TableScan Ordered="false">
+                    <Object Database="[REVIEW_DB_6B]" Schema="[dbo]" Table="[People]"/>
+                    <Predicate>
+                      <ScalarOperator>
+                        <Compare CompareOp="EQ">
+                          <ScalarOperator>
+                            <Identifier>
+                              <ColumnReference Database="[REVIEW_DB_6B]" Schema="[dbo]" Table="[People]" Column="Id"/>
+                            </Identifier>
+                          </ScalarOperator>
+                          <ScalarOperator><Const ConstValue="'REVIEW_SECOND_LITERAL_6B'"/></ScalarOperator>
+                        </Compare>
+                      </ScalarOperator>
+                    </Predicate>
+                  </TableScan>
+                </RelOp>
+              </NestedLoops>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+        <StmtSimple StatementType="SELECT" StatementId="2" StatementText="SELECT 2"/>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>

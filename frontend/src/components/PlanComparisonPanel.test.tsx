@@ -137,3 +137,73 @@ test('ignores the previous pair response after replacing one file', async () => 
   expect(overview()).toBeNull();
   expect(screen.queryByText(/텍스트 자동 일치/)).toBeNull();
 });
+
+const evidence = { object: 1, index: null, output: 2, predicate: 3, seek: null, join: null, incomplete: false };
+const withEvidence = (s: PlanStatement) => ({
+  ...s, operators: s.operators.map((op, index) => ({ ...op, nodeId: index + 17, comparisonEvidence: evidence })),
+});
+const candidatePair = { ...pair,
+  beforePlanSummary: { ...pair.beforePlanSummary, statements: pair.beforePlanSummary.statements.map(withEvidence) },
+  afterPlanSummary: { ...pair.afterPlanSummary, statements: pair.afterPlanSummary.statements.map(s => ({
+    ...withEvidence(s), operators: withEvidence(s).operators.map(op => ({ ...op, nodeId: 61 })),
+  })) },
+};
+
+test('can preview and highlight a structural candidate, then explicitly confirm and remove it', async () => {
+  const user = userEvent.setup();
+  mockRequests(() => Response.json(candidatePair));
+  render(<PlanComparisonPanel />);
+  pick('전');
+  pick('후');
+  const matching = within(await screen.findByRole('region', { name: '연산자 대응' }));
+  const before = within(screen.getByRole('region', { name: '튜닝 전 계획 탐색' }));
+  const after = within(screen.getByRole('region', { name: '튜닝 후 계획 탐색' }));
+  await user.click(before.getByRole('button', { name: '튜닝 전 그래프 열기' }));
+  await user.click(after.getByRole('button', { name: '튜닝 후 그래프 열기' }));
+  expect(matching.getByText('구조적 대응 후보', { exact: true, selector: 'strong' })).toBeTruthy();
+  expect(matching.queryByRole('list', { name: '사용자 확인 대응' })).toBeNull();
+
+  matching.getByRole('button', { name: '후보 노드 선택' }).focus();
+  await user.keyboard('{Enter}');
+  expect(before.getByRole('button', { name: /Table Scan.*NodeId 17/ }).getAttribute('aria-pressed')).toBe('true');
+  expect(after.getByRole('button', { name: /Table Scan.*NodeId 61/ }).getAttribute('aria-pressed')).toBe('true');
+  const structure = within(screen.getByRole('table', { name: '선택 연산자 구조 변화' }));
+  expect(structure.getByRole('row', { name: '접근 개체 기록 있음 기록 있음 일치' })).toBeTruthy();
+  expect(screen.getByRole('table', { name: '선택 연산자 속성' })).toBeTruthy();
+  expect(matching.queryByRole('list', { name: '사용자 확인 대응' })).toBeNull();
+
+  await user.click(matching.getByRole('button', { name: '선택한 두 노드 대응 확인' }));
+  expect(matching.getByRole('list', { name: '사용자 확인 대응' })).toBeTruthy();
+  await user.click(matching.getByRole('button', { name: '대응 해제' }));
+  expect(matching.queryByRole('list', { name: '사용자 확인 대응' })).toBeNull();
+  expect(matching.getByRole('button', { name: '후보 노드 선택' })).toBeTruthy();
+});
+
+test('does not carry confirmation across query, statement, or file changes', async () => {
+  const user = userEvent.setup();
+  const comparisons = vi.fn(() => Response.json(candidatePair));
+  mockRequests(comparisons);
+  render(<PlanComparisonPanel />);
+  pick('전');
+  pick('후');
+  await screen.findByRole('region', { name: '연산자 대응' });
+  async function confirm() {
+    await user.click(screen.getByRole('button', { name: '후보 노드 선택' }));
+    await user.click(screen.getByRole('button', { name: '선택한 두 노드 대응 확인' }));
+    expect(screen.getByRole('list', { name: '사용자 확인 대응' })).toBeTruthy();
+  }
+  const confirmed = () => screen.queryByRole('list', { name: '사용자 확인 대응' });
+  await confirm();
+  await user.selectOptions(screen.getByRole('combobox', { name: '튜닝 전 QueryPlan 선택' }), 'b1/s1/p2');
+  expect(confirmed()).toBeNull();
+  await confirm();
+  await user.selectOptions(screen.getByRole('combobox', { name: '튜닝 전 문장 선택' }), 'b1/s2');
+  expect(confirmed()).toBeNull();
+  await user.selectOptions(screen.getByRole('combobox', { name: '튜닝 전 문장 선택' }), 'b1/s1');
+  await confirm();
+  pick('후', 'new-after.sqlplan');
+  await waitFor(() => expect(comparisons).toHaveBeenCalledTimes(2));
+  await screen.findByRole('region', { name: '연산자 대응' });
+  expect(confirmed()).toBeNull();
+  expect(screen.queryByRole('table', { name: '선택 연산자 구조 변화' })).toBeNull();
+});

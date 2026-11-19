@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyzePlan, type PlanOperator, type PlanStatement, type QueryPlan } from '../api/executionPlanApi';
 import { comparePlanFiles, PlanComparisonError, type ComparisonSide, type PlanComparisonResult } from '../api/planComparisonApi';
 import { ExecutionPlanGraph } from './ExecutionPlanGraph';
-import { missing, operatorName } from './ExecutionPlanTree';
+import { missing } from './ExecutionPlanTree';
 import { operatorMetrics, statementMetrics, type ComparisonRow } from './planComparisonMetrics';
 import { planStatementLabel } from './SqlPlanLinkPanel';
+import { matchOperators, missingIndexChange, operatorStructureRows } from './operatorMatching';
+import { OperatorMatchingPanel } from './OperatorMatchingPanel';
 
 const sideLabels = { before: '튜닝 전', after: '튜닝 후' };
 const sides = ['before', 'after'] as const;
@@ -136,13 +138,15 @@ function ComparisonSelection({ result }: { result: PlanComparisonResult }) {
   );
 }
 
-function ComparisonTable({ label, rows }: { label: string; rows: ComparisonRow[] }) {
+function ComparisonTable({ label, rows, resultHeading = '차이 · 후−전' }: {
+  label: string; rows: ComparisonRow[]; resultHeading?: string;
+}) {
   if (!rows.length) return <p>{label} 기록 없음</p>;
   return (
     <div className="plan-table-scroll compare-table" role="region" tabIndex={0} aria-label={label}>
       <table>
         <caption>{label}</caption>
-        <thead><tr><th scope="col">항목</th><th scope="col">튜닝 전</th><th scope="col">튜닝 후</th><th scope="col">차이 · 후−전</th></tr></thead>
+        <thead><tr><th scope="col">항목</th><th scope="col">튜닝 전</th><th scope="col">튜닝 후</th><th scope="col">{resultHeading}</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.label}>
           <th scope="row">{row.label}</th><td>{row.before ?? missing}</td><td>{row.after ?? missing}</td><td>{row.change ?? '—'}</td>
         </tr>)}</tbody>
@@ -151,12 +155,22 @@ function ComparisonTable({ label, rows }: { label: string; rows: ComparisonRow[]
   );
 }
 
+function indexedOperators(statement: PlanStatement) {
+  return new Map(statement.operators.flatMap(op => op.operatorKey ? [[op.operatorKey, op] as const] : []));
+}
+
 function ComparedStatements({ before, after }: { before: PlanStatement; after: PlanStatement }) {
   const metrics = useMemo(() => statementMetrics(before, after), [before, after]);
+  const indexChange = useMemo(() => missingIndexChange(before.missingIndexes, after.missingIndexes), [before, after]);
   const [beforeNode, setBeforeNode] = useState<PlanOperator | null>(null);
   const [afterNode, setAfterNode] = useState<PlanOperator | null>(null);
   const [beforeQuery, setBeforeQuery] = useState(before.queryPlans?.[0]);
   const [afterQuery, setAfterQuery] = useState(after.queryPlans?.[0]);
+  const leftOperators = useMemo(() => indexedOperators(before), [before]);
+  const rightOperators = useMemo(() => indexedOperators(after), [after]);
+  const matches = useMemo(() => beforeQuery && afterQuery
+    ? matchOperators(beforeQuery, leftOperators, afterQuery, rightOperators) : null,
+  [beforeQuery, leftOperators, afterQuery, rightOperators]);
   const comparison = beforeNode && afterNode ? operatorMetrics(beforeNode, afterNode) : null;
   return (
     <>
@@ -167,6 +181,7 @@ function ComparedStatements({ before, after }: { before: PlanStatement; after: P
         <ComparisonTable label="PhysicalOp별 개수" rows={metrics.physical} />
         <ComparisonTable label="LogicalOp별 개수" rows={metrics.logical} />
         <ComparisonTable label="XML 경고 유형별 개수" rows={metrics.warnings} />
+        <p>Missing Index 비교 · {indexChange}</p>
         <div className="compare-sides">
           {sides.map(side => {
             const entries = (side === 'before' ? before : after).missingIndexes;
@@ -186,10 +201,15 @@ function ComparedStatements({ before, after }: { before: PlanStatement; after: P
       <h3>계획과 연산자 선택</h3>
       <div className="compare-sides">
         <PlanGraphSide side="before" statement={before} query={beforeQuery} selected={beforeNode}
-          onQuery={setBeforeQuery} onOperator={setBeforeNode} />
+          operators={leftOperators} onQuery={setBeforeQuery} onOperator={setBeforeNode} />
         <PlanGraphSide side="after" statement={after} query={afterQuery} selected={afterNode}
-          onQuery={setAfterQuery} onOperator={setAfterNode} />
+          operators={rightOperators} onQuery={setAfterQuery} onOperator={setAfterNode} />
       </div>
+      <OperatorMatchingPanel key={JSON.stringify([beforeQuery?.planKey, afterQuery?.planKey])} matches={matches}
+        before={beforeNode} after={afterNode} onPick={(left, right) => {
+          if (left) setBeforeNode(left);
+          if (right) setAfterNode(right);
+        }} />
       <ComparisonTable label="선택 QueryPlan의 실행 시간 기록 (ms)" rows={[
         { label: 'QueryTimeStats CPU', before: beforeQuery?.timeStats?.cpuTimeMs ?? null, after: afterQuery?.timeStats?.cpuTimeMs ?? null,
           change: '비교 보류 · 수집 조건 미확인' },
@@ -197,10 +217,10 @@ function ComparedStatements({ before, after }: { before: PlanStatement; after: P
           change: '비교 보류 · 수집 조건 미확인' },
       ]} />
       <h3>사용자 지정 연산자 비교</h3>
-      <p>각 그래프에서 비교할 연산자를 선택하세요. 두 연산자의 논리적 대응과 실행 조건은 직접 확인해야 합니다.</p>
-      <p role="status">튜닝 전 {beforeNode ? `${operatorName(beforeNode)} · NodeId ${beforeNode.nodeId ?? missing}` : '선택 전'}
-        {' / '}튜닝 후 {afterNode ? `${operatorName(afterNode)} · NodeId ${afterNode.nodeId ?? missing}` : '선택 전'}</p>
-      {comparison && <>
+      <p>두 연산자의 논리적 대응과 실행 조건은 직접 확인해야 합니다.</p>
+      {comparison && beforeNode && afterNode && <>
+        <ComparisonTable label="선택 연산자 구조 변화" resultHeading="비교 결과"
+          rows={operatorStructureRows(beforeNode, afterNode, leftOperators, rightOperators)} />
         <p>{comparison.basis ? `런타임 차이 비교 보류 · ${comparison.basis}` :
           '같은 카운터 기준으로 기록값 차이를 표시합니다. 데이터와 실행 조건은 확인이 필요합니다.'}</p>
         <ComparisonTable label="선택 연산자 속성" rows={comparison.rows} />
@@ -209,14 +229,13 @@ function ComparedStatements({ before, after }: { before: PlanStatement; after: P
   );
 }
 
-function PlanGraphSide({ side, statement, query, selected, onQuery, onOperator }: {
+function PlanGraphSide({ side, statement, query, operators, selected, onQuery, onOperator }: {
   side: ComparisonSide; statement: PlanStatement; query?: QueryPlan;
+  operators: ReadonlyMap<string, PlanOperator>;
   selected: PlanOperator | null;
   onQuery: (query: QueryPlan | undefined) => void; onOperator: (op: PlanOperator | null) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const operators = useMemo(() => new Map(statement.operators.flatMap(op =>
-    op.operatorKey ? [[op.operatorKey, op] as const] : [])), [statement]);
   const label = sideLabels[side];
   return (
     <section aria-label={`${label} 계획 탐색`}>
@@ -234,7 +253,7 @@ function PlanGraphSide({ side, statement, query, selected, onQuery, onOperator }
           {label} 그래프 {open ? '닫기' : '열기'}
         </button>
         {open && <ExecutionPlanGraph key={`${side}/${query.planKey}`} plan={query} operators={operators}
-          initialOperatorKey={selected?.operatorKey} onSelectOperator={onOperator} />}
+          selectedOperatorKey={selected?.operatorKey} onSelectOperator={onOperator} />}
       </> : <p>QueryPlan 없음</p>}
     </section>
   );

@@ -1,5 +1,15 @@
 export const maxPlanBytes = 10 * 1024 * 1024;
 
+export interface OperatorComparisonEvidence {
+  object: number | null;
+  index: number | null;
+  output: number | null;
+  predicate: number | null;
+  seek: number | null;
+  join: number | null;
+  incomplete: boolean;
+}
+
 export interface PlanOperator {
   statementId: number;
   nodeId: number | null;
@@ -26,6 +36,7 @@ export interface PlanOperator {
   actualEndOfScans?: string | null;
   comparisonLimitation?: string | null;
   warningKinds?: string[];
+  comparisonEvidence?: OperatorComparisonEvidence;
   workerCounters?: {
     thread: number | null; brickId: number | null; actualRows: string | null;
     actualExecutions: string | null; actualRowsRead: string | null; actualEndOfScans: string | null;

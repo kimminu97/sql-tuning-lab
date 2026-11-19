@@ -27,10 +27,11 @@ internal static class PlanComparisonEndpoint
             using var body = new ComparisonBody(request.Body);
             var reader = new MultipartReader(boundary, body);
             var buffer = new byte[65536];
+            var evidence = new OperatorEvidencePool();
             // Release the raw buffer and the XML tree for one file before reading the next part.
-            var (before, beforeMs) = await ReadPlan(reader, "before", buffer, token);
+            var (before, beforeMs) = await ReadPlan(reader, "before", buffer, evidence, token);
             side = "after";
-            var (after, afterMs) = await ReadPlan(reader, "after", buffer, token);
+            var (after, afterMs) = await ReadPlan(reader, "after", buffer, evidence, token);
             side = null;
             if (await reader.ReadNextSectionAsync(token) is not null)
                 return Invalid(null, "비교 요청에는 전후 파일 두 개가 필요합니다.");
@@ -61,7 +62,7 @@ internal static class PlanComparisonEndpoint
     }
 
     private static async Task<(PlanComparisonInput Plan, double Milliseconds)> ReadPlan(
-        MultipartReader reader, string name, byte[] buffer, CancellationToken token)
+        MultipartReader reader, string name, byte[] buffer, OperatorEvidencePool evidence, CancellationToken token)
     {
         var section = await reader.ReadNextSectionAsync(token);
         if (section is null || !ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition) ||
@@ -76,7 +77,7 @@ internal static class PlanComparisonEndpoint
             bytes.Write(buffer, 0, read);
         }
         var start = Stopwatch.GetTimestamp();
-        var plan = PlanComparisonInput.Read(bytes, token);
+        var plan = PlanComparisonInput.Read(bytes, token, evidence);
         return (plan, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
     }
 
