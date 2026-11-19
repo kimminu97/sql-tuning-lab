@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { PlanOperator, PlanStatement } from '../api/executionPlanApi';
 import type { PlanComparisonResult } from '../api/planComparisonApi';
 import { PlanComparisonPanel } from './PlanComparisonPanel';
+import type { ComparisonReport } from '../report/reportSources';
 
 function statement(id: number, physicalOp: string, count: string, multi = false): PlanStatement {
   const statementKey = `b1/s${id}`;
@@ -206,4 +207,40 @@ test('does not carry confirmation across query, statement, or file changes', asy
   await screen.findByRole('region', { name: '연산자 대응' });
   expect(confirmed()).toBeNull();
   expect(screen.queryByRole('table', { name: '선택 연산자 구조 변화' })).toBeNull();
+});
+
+test('publishes the current report scope and confirmation, removing old rows before a delayed comparison', async () => {
+  const user = userEvent.setup();
+  const publish = vi.fn<(report: ComparisonReport | null) => void>();
+  let finish!: (response: Response) => void;
+  const delayed = new Promise<Response>(resolve => { finish = resolve; });
+  const comparisons = vi.fn().mockImplementationOnce(() => Response.json(candidatePair)).mockReturnValueOnce(delayed)
+    .mockImplementationOnce(() => Response.json(pair));
+  const fetch = mockRequests(comparisons);
+  render(<PlanComparisonPanel onReport={publish} />);
+  pick('전');
+  pick('후');
+  await screen.findByRole('region', { name: '연산자 대응' });
+  const oldScope = publish.mock.lastCall?.[0]?.scope;
+  expect(JSON.stringify(publish.mock.lastCall)).toContain('텍스트 자동 일치');
+  await user.click(screen.getByRole('button', { name: '후보 노드 선택' }));
+  await user.click(screen.getByRole('button', { name: '선택한 두 노드 대응 확인' }));
+  expect(publish.mock.lastCall?.[0]?.scope).toBe(oldScope);
+  expect(JSON.stringify(publish.mock.lastCall)).toContain('사용자 확인 대응 1건');
+  await user.selectOptions(screen.getByRole('combobox', { name: '튜닝 전 문장 선택' }), 'b1/s2');
+  expect(publish.mock.lastCall?.[0]?.scope).not.toBe(oldScope);
+  expect(JSON.stringify(publish.mock.lastCall)).toContain('문장 대응 보류');
+  expect(JSON.stringify(publish.mock.lastCall)).not.toContain('사용자 확인 대응 1건');
+  pick('후', 'pending.sqlplan');
+  expect(publish.mock.lastCall?.[0]).toBeNull();
+  await waitFor(() => expect(comparisons).toHaveBeenCalledTimes(2));
+  const pending = fetch.mock.calls.filter(([url]) => url.endsWith('/compare'))[1][1].signal;
+  pick('후', 'current.sqlplan');
+  await waitFor(() => expect(comparisons).toHaveBeenCalledTimes(3));
+  await screen.findByRole('region', { name: '연산자 대응' });
+  const final = publish.mock.lastCall?.[0];
+  expect(pending?.aborted).toBe(true);
+  await act(async () => { finish(Response.json(candidatePair)); });
+  expect(publish.mock.lastCall?.[0]).toBe(final);
+  expect(JSON.stringify(final)).toContain('사용자 확인 대응 0건');
 });

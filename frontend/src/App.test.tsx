@@ -387,3 +387,39 @@ test('keeps a user choice when the automatic result arrives for the same snapsho
   expect(panel.getByRole('status').textContent).toContain('자동 확인된 일치');
   expect(panel.getByRole('status').textContent).toContain('문장 2');
 });
+
+test('removes stale SQL and plan data from the report while keeping measurements and rejecting late results', async () => {
+  const user = userEvent.setup();
+  let finish!: (response: Response) => void;
+  const delayed = new Promise<Response>(resolve => { finish = resolve; });
+  const sql = vi.fn().mockImplementationOnce(() => Response.json({ ...clean, findings: [finding] }))
+    .mockReturnValueOnce(delayed);
+  const plan = vi.fn().mockImplementationOnce(() => Response.json(planResponse))
+    .mockImplementationOnce(() => Response.json({ message: '잘못된 파일' }, { status: 400 }));
+  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url === '/api/analyze' ? sql()
+    : url === '/api/execution-plan/analyze' ? plan() : Response.json([]))));
+  render(<App />);
+  await clickAnalyze();
+  uploadPlan();
+  await planArea().findByText(/분석이 완료되었습니다/);
+  const report = within(screen.getByRole('region', { name: '튜닝 보고서' }));
+  await user.click(report.getByText('사용자 실측 성능 입력'));
+  fireEvent.change(report.getByLabelText('튜닝 전 실행시간'), { target: { value: '50' } });
+  fireEvent.change(report.getByLabelText('튜닝 후 실행시간'), { target: { value: '0' } });
+  await user.click(report.getByRole('button', { name: '현재 분석 자료와 연결 확인' }));
+  await user.click(report.getByRole('button', { name: '보고서 미리보기' }));
+  const preview = within(report.getByRole('region', { name: '보고서 미리보기' }));
+  expect(preview.getAllByText('SQL001')).toHaveLength(2);
+  expect(preview.getByText(/파일 분석됨/)).toBeTruthy();
+  expect(preview.getByText(/연결 확인 · 사용자가/)).toBeTruthy();
+
+  await clickAnalyze();
+  fireEvent.change(screen.getByRole('textbox', { name: 'T-SQL 입력' }), { target: { value: 'SELECT 2' } });
+  uploadPlan('broken.sqlplan');
+  await act(async () => { finish(Response.json({ ...clean, findings: [finding] })); });
+  await planArea().findByText(/잘못된 파일/);
+  expect(preview.queryByText('SQL001')).toBeNull();
+  expect(preview.queryByText(/파일 분석됨/)).toBeNull();
+  expect(preview.getByText(/연결 재확인 필요/)).toBeTruthy();
+  expect(preview.getByRole('row', { name: '실행시간 (ms) 50 0 -50 감소 100%' })).toBeTruthy();
+});

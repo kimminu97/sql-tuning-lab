@@ -1,12 +1,14 @@
 import { ExecutionPlanPanel } from './components/ExecutionPlanPanel';
 import { PlanComparisonPanel } from './components/PlanComparisonPanel';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { analyzeSql } from './api/analysisApi';
 import { AnalysisPanel, type AnalysisState } from './components/AnalysisPanel';
 import { SqlEditor, type SqlEditorHandle } from './components/SqlEditor';
 import { describeLink, linkLabels, planStatementLabel, SqlPlanLinkPanel, sqlStatementLabel } from './components/SqlPlanLinkPanel';
 import { useSqlPlanLinks, type PlanUpload } from './useSqlPlanLinks';
 import type { AnalysisResult, Finding } from './types/analysis';
+import { TuningReportPanel } from './components/TuningReportPanel';
+import type { ComparisonReport } from './report/reportSources';
 
 const initialSql = 'SELECT *\nFROM dbo.Orders;';
 type OpenLink = { analysis: AnalysisResult; upload: PlanUpload; sqlStatementKey: string; planStatementKey: string };
@@ -16,9 +18,13 @@ export default function App() {
   const [state, setState] = useState<AnalysisState>({ kind: 'idle' });
   const [upload, setUpload] = useState<PlanUpload | null>(null);
   const [openLink, setOpenLink] = useState<OpenLink | null>(null);
+  const [comparisonReport, setComparisonReport] = useState<ComparisonReport | null>(null);
+  const [planInputs, changePlanInput] = useState(0);
   const activeRequest = useRef<AbortController | null>(null);
   const editor = useRef<SqlEditorHandle>(null);
   const analysis = state.kind === 'result' && state.result.parseSucceeded ? state.result : null;
+  const reportScope = useMemo(() => ({}),
+    [sql, state.kind, analysis, upload, planInputs, comparisonReport?.scope]);
   const links = useSqlPlanLinks(sql, analysis, upload);
   const session = links.current;
   const navigation = openLink && session && openLink.analysis === session.analysis && openLink.upload === session.upload &&
@@ -36,7 +42,9 @@ export default function App() {
   const changeUpload = useCallback((value: PlanUpload | null) => {
     setUpload(value);
     setOpenLink(null);
+    if (value === null) changePlanInput(previous => previous + 1);
   }, []);
+  const changeComparisonInput = useCallback(() => changePlanInput(previous => previous + 1), []);
 
   async function analyze() {
     activeRequest.current?.abort();
@@ -110,7 +118,8 @@ export default function App() {
       <ExecutionPlanPanel onUpload={changeUpload} navigation={navigation}
         reviewed={navigation ? session?.reviewed.get(navigation.sqlStatementKey) : undefined}
         onReview={navigation ? review => links.markOperator(navigation.sqlStatementKey, review) : undefined} />
-      <PlanComparisonPanel />
+      <PlanComparisonPanel onReport={setComparisonReport} onInputChange={changeComparisonInput} />
+      <TuningReportPanel analysis={analysis} plan={upload?.result ?? null} comparison={comparisonReport} scope={reportScope} />
     </main>
   );
 }

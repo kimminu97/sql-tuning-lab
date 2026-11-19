@@ -1,0 +1,183 @@
+
+import { cloneElement, useId, useMemo, useState, type ReactElement } from 'react';
+import { buildReport, linkLabels, measurementLink, type ReportDocument, type ReportSources } from '../report/reportDocument';
+import { downloadReport } from '../report/reportExport';
+import { conditionKeys, conditionLabels, emptyMeasurements, evaluateMeasurements, metricLabels, statuses,
+  type ConditionStatus, type Measurements, type TimeUnit } from '../report/measurements';
+import type { ReportBlock } from '../report/reportSources';
+
+function Text({ value }: { value: string }) {
+  return <span className="report-text">{value}</span>;
+}
+
+function PreviewBlock({ block }: { block: ReportBlock }) {
+  switch (block.kind) {
+    case 'text': return <p><Text value={block.text} /></p>;
+    case 'list': return <ul>{block.items.map((item, index) => <li key={index}><Text value={item} /></li>)}</ul>;
+    case 'table': return <div className="plan-table-scroll" role="region" tabIndex={0} aria-label={block.caption}>
+      <table>
+        <caption>{block.caption}</caption>
+        <thead><tr>{block.headers.map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
+        <tbody>{block.rows.map((row, index) => <tr key={index}>{row.map((cell, column) =>
+          column === 0 ? <th key={column} scope="row"><Text value={cell} /></th>
+            : <td key={column}><Text value={cell} /></td>)}</tr>)}</tbody>
+      </table>
+    </div>;
+  }
+}
+
+function Preview({ report }: { report: ReportDocument }) {
+  return (
+    <article className="report-preview">
+      <h4>{report.title}</h4>
+      <p>작성 시각 (UTC) · <time dateTime={report.authoredAt}>{report.authoredAt}</time></p>
+      {report.sections.map(section => <section key={section.title}>
+        <h5>{section.title}</h5>
+        {section.blocks.map((block, index) => <PreviewBlock key={index} block={block} />)}
+      </section>)}
+    </article>
+  );
+}
+
+function Field({ label, children, error }: {
+  label: string; children: ReactElement<{ id?: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string }>; error?: string;
+}) {
+  const id = useId();
+  return <div className="report-field">
+    <label htmlFor={id}>{label}</label>
+    {cloneElement(children, { id, 'aria-invalid': error ? true : undefined, 'aria-describedby': error ? id + '-error' : undefined })}
+    {error && <span className="error" id={id + '-error'}>{error}</span>}
+  </div>;
+}
+
+export function TuningReportPanel({ analysis, plan, comparison, scope }: ReportSources & { scope: object }) {
+  const [title, setTitle] = useState('');
+  const [purpose, setPurpose] = useState('');
+  const [authoredAt] = useState(() => new Date().toISOString());
+  const [measurements, setMeasurements] = useState<Measurements>(emptyMeasurements);
+  const [linkedScope, setLinkedScope] = useState<object | null>(null);
+  const [open, setOpen] = useState(false);
+  const [reviewed, setReviewed] = useState<ReportDocument | null>(null);
+  const association = measurementLink(scope, linkedScope);
+  const observed = useMemo(() => evaluateMeasurements(measurements), [measurements]);
+  const report = useMemo(() => buildReport({ title, purpose, authoredAt }, { analysis, plan, comparison },
+    measurements, observed, association), [title, purpose, authoredAt, analysis, plan, comparison, measurements, observed, association]);
+  const hasSources = !!(analysis || plan || comparison);
+  const ready = reviewed === report && !observed.invalid;
+
+  function setField<K extends keyof Measurements>(key: K, value: Measurements[K]) {
+    setMeasurements(previous => ({ ...previous, [key]: value }));
+  }
+
+  return (
+    <section className="panel tuning-report" aria-labelledby="tuning-report-heading">
+      <header className="panel-header"><h2 id="tuning-report-heading">튜닝 보고서</h2></header>
+      <div className="analysis-body report-body">
+        <div className="report-field-grid">
+          <Field label="분석 사례 제목"><input value={title} onChange={e => setTitle(e.target.value)} maxLength={200} /></Field>
+          <Field label="분석 목적 또는 메모"><textarea value={purpose} onChange={e => setPurpose(e.target.value)} maxLength={4000} rows={2} /></Field>
+        </div>
+        <ul className="report-inventory" aria-label="분석 자료 포함 현황">
+          <li>SQL 정적 분석 · <strong>{analysis ? '포함' : '자료 없음'}</strong></li>
+          <li>실행계획 파일 · <strong>{plan ? '포함' : '자료 없음'}</strong></li>
+          <li>전후 실행계획 비교 · <strong>{comparison ? '포함' : '자료 없음'}</strong></li>
+        </ul>
+        <details className="report-group">
+          <summary>사용자 실측 성능 입력</summary>
+          <p>외부에서 측정한 수치를 입력하세요. 빈 값과 0은 따로 기록합니다.</p>
+          <div className="report-field-grid">
+            <Field label="실행시간 단위"><select value={measurements.elapsedUnit}
+              onChange={e => setField('elapsedUnit', e.target.value as TimeUnit)}>
+              <option value="ms">밀리초 (ms)</option><option value="s">초 (s)</option>
+            </select></Field>
+            <Field label="CPU 시간 단위"><select value={measurements.cpuUnit}
+              onChange={e => setField('cpuUnit', e.target.value as TimeUnit)}>
+              <option value="ms">밀리초 (ms)</option><option value="s">초 (s)</option>
+            </select></Field>
+          </div>
+          <p>읽기 단위는 8 KiB 페이지입니다.</p>
+          {observed.rows.map(row => <fieldset key={row.key}>
+            <legend>{metricLabels[row.key]}</legend>
+            <div className="report-field-grid">
+              {(['before', 'after'] as const).map(side => {
+                const label = (side === 'before' ? '튜닝 전 ' : '튜닝 후 ') + metricLabels[row.key];
+                return <Field key={side} label={label} error={row[side].error}>
+                  <input type="text" inputMode="decimal" maxLength={64} value={measurements.values[row.key][side]}
+                    onChange={event => setField('values', { ...measurements.values,
+                      [row.key]: { ...measurements.values[row.key], [side]: event.target.value } })} />
+                </Field>;
+              })}
+            </div>
+          </fieldset>)}
+          <div className="report-field-grid">
+            <Field label="측정 시점"><input type="datetime-local" value={measurements.measuredAt}
+              onChange={e => setField('measuredAt', e.target.value)} /></Field>
+            <Field label="측정 방법"><input value={measurements.method} maxLength={300}
+              onChange={e => setField('method', e.target.value)} /></Field>
+            <Field label="측정 조건 설명"><textarea value={measurements.context} maxLength={1500}
+              onChange={e => setField('context', e.target.value)} rows={2} /></Field>
+          </div>
+          <details className="report-group">
+            <summary>선택 측정 정보</summary>
+            <div className="report-field-grid">
+              <Field label="반복 실행 횟수" error={observed.repetitions.error}><input inputMode="numeric" maxLength={16}
+                value={measurements.repetitions}
+                onChange={e => setField('repetitions', e.target.value)} />
+              </Field>
+              <Field label="집계 방식"><select value={measurements.aggregation}
+                onChange={e => setField('aggregation', e.target.value)}>
+                <option value="">미입력</option><option>단일 관측</option><option>평균</option><option>중앙값</option>
+                <option>최솟값</option><option>최댓값</option><option>95번째 백분위</option><option>기타</option>
+              </select></Field>
+              <Field label="SQL Server 버전"><input value={measurements.serverVersion} maxLength={150}
+                onChange={e => setField('serverVersion', e.target.value)} /></Field>
+              <Field label="데이터 규모 또는 조건"><input value={measurements.dataScope} maxLength={300}
+                onChange={e => setField('dataScope', e.target.value)} /></Field>
+              <Field label="적용한 튜닝 작업"><textarea value={measurements.changes} maxLength={1500}
+                onChange={e => setField('changes', e.target.value)} rows={2} /></Field>
+            </div>
+          </details>
+        </details>
+        <details className="report-group">
+          <summary>측정 조건 확인</summary>
+          <p>조건 상태는 사용자가 선택한 확인 기록입니다.</p>
+          <div className="report-field-grid">
+            {conditionKeys.map(key => <Field key={key} label={conditionLabels[key]}>
+              <select value={measurements.conditions[key]} onChange={e => setField('conditions',
+                { ...measurements.conditions, [key]: e.target.value as ConditionStatus })}>
+                {(Object.entries(statuses)).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+              </select>
+            </Field>)}
+          </div>
+        </details>
+        {observed.hasValues && <div className="report-link">
+          <p role="status">{linkLabels[association]}</p>
+          <div className="report-actions">
+            <button type="button" disabled={!hasSources || observed.invalid || association === 'linked'}
+              onClick={() => setLinkedScope(scope)}>현재 분석 자료와 연결 확인</button>
+            {linkedScope && <button type="button" onClick={() => setLinkedScope(null)}>실측 연결 해제</button>}
+          </div>
+        </div>}
+        <div className="report-actions">
+          <button type="button" className="analyze" aria-controls="report-preview" aria-expanded={open}
+            onClick={() => { setOpen(value => !value); setReviewed(null); }}>{open ? '미리보기 닫기' : '보고서 미리보기'}</button>
+        </div>
+        {open && <section id="report-preview" className="report-preview-region" aria-label="보고서 미리보기">
+          <h3>보고서 미리보기</h3>
+          <Preview report={report} />
+          <p>메모와 측정 설명을 확인한 후 로컬 파일로 내려받을 수 있습니다.</p>
+          <label className="report-review">
+            <input type="checkbox" checked={reviewed === report} disabled={observed.invalid}
+              onChange={event => setReviewed(event.target.checked ? report : null)} />
+            미리보기에서 메모와 측정 정보의 민감정보를 확인했습니다.
+          </label>
+          {observed.invalid && <p className="error">잘못된 숫자 입력을 수정한 뒤 내보내세요.</p>}
+          <div className="report-actions">
+            <button type="button" disabled={!ready} onClick={() => downloadReport(report, 'md')}>Markdown 다운로드</button>
+            <button type="button" disabled={!ready} onClick={() => downloadReport(report, 'html')}>HTML 다운로드</button>
+          </div>
+        </section>}
+      </div>
+    </section>
+  );
+}

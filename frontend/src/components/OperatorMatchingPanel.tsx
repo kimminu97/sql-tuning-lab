@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { PlanOperator } from '../api/executionPlanApi';
+import type { OperatorPair } from '../report/reportSources';
 import { missing, operatorName } from './ExecutionPlanTree';
 import type { MatchRow, MatchStatus } from './operatorMatching';
 
@@ -9,21 +10,21 @@ const labels: Record<MatchStatus, string> = {
 const statuses = Object.keys(labels) as MatchStatus[];
 const pageSize = 25;
 
-type Pair = { before: PlanOperator; after: PlanOperator };
 type Selection = (before?: PlanOperator, after?: PlanOperator) => void;
 
 function label(op?: PlanOperator) {
   return op ? `${operatorName(op)} · NodeId ${op.nodeId ?? missing}` : '—';
 }
 
-export function OperatorMatchingPanel({ matches, before, after, onPick }: {
+export function OperatorMatchingPanel({ matches, before, after, onPick, confirmed, onConfirm }: {
   matches: MatchRow[] | null;
   before: PlanOperator | null; after: PlanOperator | null;
   onPick: Selection;
+  confirmed: OperatorPair[];
+  onConfirm: (pairs: OperatorPair[]) => void;
 }) {
   const [filter, setFilter] = useState<MatchStatus | 'all'>('all');
   const [page, setPage] = useState(0);
-  const [confirmed, setConfirmed] = useState<Pair[]>([]);
   const rows = useMemo(() => matches?.filter(row => filter === 'all' || row.status === filter) ?? [], [matches, filter]);
   const summary = useMemo(() => {
     const counts: Record<MatchStatus, number> = { candidate: 0, uncertain: 0, 'before-only': 0, 'after-only': 0 };
@@ -72,7 +73,7 @@ export function OperatorMatchingPanel({ matches, before, after, onPick }: {
       </p>
       <div className="matching-actions">
         <button type="button" disabled={!before || !after || !!already || !!conflict} onClick={() => {
-          if (before && after) setConfirmed(previous => [...previous, { before, after }]);
+          if (before && after) onConfirm([...confirmed, { before, after }]);
         }}>선택한 두 노드 대응 확인</button>
         {conflict && <span>기존 확인 대응을 해제한 뒤 다시 연결하세요.</span>}
       </div>
@@ -82,7 +83,7 @@ export function OperatorMatchingPanel({ matches, before, after, onPick }: {
           <div>튜닝 전 {label(pair.before)} / 튜닝 후 {label(pair.after)}</div>
           <div className="matching-actions">
             <button type="button" onClick={() => onPick(pair.before, pair.after)}>확인한 노드 선택</button>
-            <button type="button" onClick={() => setConfirmed(previous => previous.filter(item => item !== pair))}>대응 해제</button>
+            <button type="button" onClick={() => onConfirm(confirmed.filter(item => item !== pair))}>대응 해제</button>
           </div>
         </li>)}
       </ul>}

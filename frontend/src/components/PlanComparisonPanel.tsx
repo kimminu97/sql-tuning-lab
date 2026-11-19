@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { analyzePlan, type PlanOperator, type PlanStatement, type QueryPlan } from '../api/executionPlanApi';
 import { comparePlanFiles, PlanComparisonError, type ComparisonSide, type PlanComparisonResult } from '../api/planComparisonApi';
 import { ExecutionPlanGraph } from './ExecutionPlanGraph';
@@ -7,13 +7,19 @@ import { operatorMetrics, statementMetrics, type ComparisonRow } from './planCom
 import { planStatementLabel } from './SqlPlanLinkPanel';
 import { matchOperators, missingIndexChange, operatorStructureRows } from './operatorMatching';
 import { OperatorMatchingPanel } from './OperatorMatchingPanel';
+import { reportFromComparison, reportWaitingForStatements, type ComparisonReport, type OperatorPair } from '../report/reportSources';
 
 const sideLabels = { before: '튜닝 전', after: '튜닝 후' };
 const sides = ['before', 'after'] as const;
 type Upload = { name: string; status: string; snapshot?: Blob; error?: string };
 type Outcome = { before: Blob; after: Blob; result?: PlanComparisonResult; error?: string; side?: ComparisonSide | null };
 
-export function PlanComparisonPanel() {
+type PublishReport = (report: ComparisonReport | null) => void;
+
+export function PlanComparisonPanel({ onReport, onInputChange }: {
+  onReport?: PublishReport;
+  onInputChange?: () => void;
+} = {}) {
   const [uploads, setUploads] = useState<Record<ComparisonSide, Upload | null>>({ before: null, after: null });
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const pending = useRef<Partial<Record<ComparisonSide, AbortController>>>({});
@@ -43,6 +49,8 @@ export function PlanComparisonPanel() {
   }, [before, after]);
 
   async function choose(side: ComparisonSide, file: File) {
+    onReport?.(null);
+    onInputChange?.();
     pending.current[side]?.abort();
     const controller = new AbortController();
     pending.current[side] = controller;
@@ -85,7 +93,7 @@ export function PlanComparisonPanel() {
         {current?.error && <p role="alert" className="error">
           {current.side ? sideLabels[current.side] + ' · ' : ''}{current.error}
         </p>}
-        {current?.result && <ComparisonSelection result={current.result} />}
+        {current?.result && <ComparisonSelection result={current.result} onReport={onReport} />}
       </div>
     </section>
   );
@@ -98,7 +106,7 @@ const matchReasons: Record<string, string> = {
   'different-text': '양쪽에서 유일하게 일치하는 문장 텍스트를 찾지 못했습니다.',
 };
 
-function ComparisonSelection({ result }: { result: PlanComparisonResult }) {
+function ComparisonSelection({ result, onReport }: { result: PlanComparisonResult; onReport?: PublishReport }) {
   const beforeStatements = result.beforePlanSummary.statements;
   const afterStatements = result.afterPlanSummary.statements;
   const [beforeKey, setBeforeKey] = useState(beforeStatements[0]?.statementKey ?? '');
@@ -107,6 +115,11 @@ function ComparisonSelection({ result }: { result: PlanComparisonResult }) {
   const afterKey = manualAfterKey ?? (match?.status === 'automatic' ? match.afterStatementKey : null) ?? '';
   const before = beforeStatements.find(statement => statement.statementKey === beforeKey);
   const after = afterKey ? afterStatements.find(statement => statement.statementKey === afterKey) : undefined;
+  const waitingReport = useMemo(() => onReport && (!before || !after)
+    ? reportWaitingForStatements({}, before, after) : null, [onReport, result, before, after]);
+  useLayoutEffect(() => {
+    if (waitingReport) onReport?.(waitingReport);
+  }, [onReport, waitingReport]);
   return (
     <div className="compare-result">
       <h3>비교 문장</h3>
@@ -129,7 +142,8 @@ function ComparisonSelection({ result }: { result: PlanComparisonResult }) {
         : match && match.status !== 'automatic'
           ? `${matchReasons[match.reason] ?? '자동 대응 후보가 없습니다.'} 전후 문장을 선택하세요.`
           : '전후 문장을 선택하세요.'}</p>
-      {before && after && <ComparedStatements key={JSON.stringify([beforeKey, afterKey])} before={before} after={after} />}
+      {before && after && <ComparedStatements key={JSON.stringify([beforeKey, afterKey])} before={before} after={after}
+        manual={manualAfterKey !== null} onReport={onReport} />}
       <details>
         <summary>비교 해석 범위</summary>
         <ul>{result.comparisonLimitations.map(limit => <li key={limit}>{limit}</li>)}</ul>
@@ -159,19 +173,36 @@ function indexedOperators(statement: PlanStatement) {
   return new Map(statement.operators.flatMap(op => op.operatorKey ? [[op.operatorKey, op] as const] : []));
 }
 
-function ComparedStatements({ before, after }: { before: PlanStatement; after: PlanStatement }) {
+function ComparedStatements({ before, after, manual, onReport }: {
+  before: PlanStatement; after: PlanStatement; manual: boolean; onReport?: PublishReport;
+}) {
   const metrics = useMemo(() => statementMetrics(before, after), [before, after]);
   const indexChange = useMemo(() => missingIndexChange(before.missingIndexes, after.missingIndexes), [before, after]);
   const [beforeNode, setBeforeNode] = useState<PlanOperator | null>(null);
   const [afterNode, setAfterNode] = useState<PlanOperator | null>(null);
   const [beforeQuery, setBeforeQuery] = useState(before.queryPlans?.[0]);
   const [afterQuery, setAfterQuery] = useState(after.queryPlans?.[0]);
+  const [confirmed, setConfirmed] = useState<OperatorPair[]>([]);
   const leftOperators = useMemo(() => indexedOperators(before), [before]);
   const rightOperators = useMemo(() => indexedOperators(after), [after]);
   const matches = useMemo(() => beforeQuery && afterQuery
     ? matchOperators(beforeQuery, leftOperators, afterQuery, rightOperators) : null,
   [beforeQuery, leftOperators, afterQuery, rightOperators]);
-  const comparison = beforeNode && afterNode ? operatorMetrics(beforeNode, afterNode) : null;
+  const comparison = useMemo(() => beforeNode && afterNode ? operatorMetrics(beforeNode, afterNode) : null,
+    [beforeNode, afterNode]);
+  const structure = useMemo(() => beforeNode && afterNode
+    ? operatorStructureRows(beforeNode, afterNode, leftOperators, rightOperators) : [],
+  [beforeNode, afterNode, leftOperators, rightOperators]);
+  const reportScope = useMemo(() => ({}), [before, after, manual, beforeQuery, afterQuery]);
+  const report = useMemo(() => onReport ? reportFromComparison({ scope: reportScope, before, after, manual,
+    beforePlan: beforeQuery, afterPlan: afterQuery, metrics, indexChange, matches, confirmed,
+    selected: beforeNode && afterNode ? { before: beforeNode, after: afterNode } : undefined,
+    operatorComparison: comparison, structure }) : null,
+  [onReport, reportScope, before, after, manual, beforeQuery, afterQuery, metrics, indexChange, matches, confirmed,
+    beforeNode, afterNode, comparison, structure]);
+  useLayoutEffect(() => {
+    onReport?.(report);
+  }, [onReport, report]);
   return (
     <>
       <ComparisonTable label="문장 비교 요약" rows={metrics.overview} />
@@ -201,12 +232,18 @@ function ComparedStatements({ before, after }: { before: PlanStatement; after: P
       <h3>계획과 연산자 선택</h3>
       <div className="compare-sides">
         <PlanGraphSide side="before" statement={before} query={beforeQuery} selected={beforeNode}
-          operators={leftOperators} onQuery={setBeforeQuery} onOperator={setBeforeNode} />
+          operators={leftOperators} onQuery={query => {
+            setBeforeQuery(query);
+            setConfirmed([]);
+          }} onOperator={setBeforeNode} />
         <PlanGraphSide side="after" statement={after} query={afterQuery} selected={afterNode}
-          operators={rightOperators} onQuery={setAfterQuery} onOperator={setAfterNode} />
+          operators={rightOperators} onQuery={query => {
+            setAfterQuery(query);
+            setConfirmed([]);
+          }} onOperator={setAfterNode} />
       </div>
       <OperatorMatchingPanel key={JSON.stringify([beforeQuery?.planKey, afterQuery?.planKey])} matches={matches}
-        before={beforeNode} after={afterNode} onPick={(left, right) => {
+        before={beforeNode} after={afterNode} confirmed={confirmed} onConfirm={setConfirmed} onPick={(left, right) => {
           if (left) setBeforeNode(left);
           if (right) setAfterNode(right);
         }} />
@@ -220,7 +257,7 @@ function ComparedStatements({ before, after }: { before: PlanStatement; after: P
       <p>두 연산자의 논리적 대응과 실행 조건은 직접 확인해야 합니다.</p>
       {comparison && beforeNode && afterNode && <>
         <ComparisonTable label="선택 연산자 구조 변화" resultHeading="비교 결과"
-          rows={operatorStructureRows(beforeNode, afterNode, leftOperators, rightOperators)} />
+          rows={structure} />
         <p>{comparison.basis ? `런타임 차이 비교 보류 · ${comparison.basis}` :
           '같은 카운터 기준으로 기록값 차이를 표시합니다. 데이터와 실행 조건은 확인이 필요합니다.'}</p>
         <ComparisonTable label="선택 연산자 속성" rows={comparison.rows} />
