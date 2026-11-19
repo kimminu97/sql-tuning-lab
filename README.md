@@ -41,6 +41,14 @@ npm.cmd run dev
 
 자동 일치는 원문 텍스트의 대응을 확인합니다. 진단과 연산자의 원인 관계는 별도로 검토해야 합니다. SQL 편집, 재분석 또는 파일 교체 시 이전 연결이 해제됩니다. [문장 식별, 일치 기준과 원문 보호](docs/phase5/sql-plan-link-design.md)
 
+## 튜닝 전후 실행계획 비교
+
+1. **실행계획 비교**에서 **튜닝 전**과 **튜닝 후** 파일을 각각 선택합니다. 연습하려면 [전 합성 계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/comparison-before.sqlplan)과 [후 합성 계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/comparison-after.sqlplan)을 사용합니다.
+2. 전후 문장을 선택합니다. 양쪽에서 텍스트가 유일하게 정확히 일치하면 자동 연결합니다. 텍스트가 다르거나 빠져 있으면 후 문장을 직접 선택할 수 있습니다.
+3. 문장 요약과 연산자 유형별 변화 표를 확인합니다. 각 쪽의 **그래프 열기**에서 노드를 직접 선택하면 두 연산자의 속성을 나란히 볼 수 있습니다.
+
+차이는 후 값에서 전 값을 뺀 값입니다. 추정 비용과 실제 기록을 구분하고, 실행 조건이나 카운터 기준을 확인하기 어려운 경우 비교를 보류합니다. [비교 기준과 SSMS 대조 체크리스트](docs/phase6/execution-plan-comparison-design.md)
+
 ## Windows에서 검증
 
 ```powershell

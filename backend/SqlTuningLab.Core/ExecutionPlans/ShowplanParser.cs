@@ -139,8 +139,12 @@ public static class ShowplanParser
     private static void ReadQueryPlan(XElement element, PlanStatement statement, CancellationToken token)
     {
         var index = statement.QueryPlans.Count + 1;
+        var time = element.Element(Ns + "QueryTimeStats");
         var plan = new PlanQuery($"{statement.StatementKey}/p{index}", index,
-            (string?)element.Parent?.Attribute("OperationType"), Integer(element, "QueryVariantID"));
+            (string?)element.Parent?.Attribute("OperationType"), Integer(element, "QueryVariantID"))
+        {
+            TimeStats = time is null ? null : new(CounterText(time, "CpuTime"), CounterText(time, "ElapsedTime"))
+        };
         statement.QueryPlans.Add(plan);
 
         foreach (var warnings in element.Elements(Ns + "Warnings"))
@@ -296,10 +300,14 @@ public static class ShowplanParser
             ActualEndOfScans = endOfScans?.ToString(CultureInfo.InvariantCulture),
             ComparisonLimitation = limitation,
             WorkerCounters = counters.Select(c => new PlanWorkerCounter(Integer(c, "Thread"), Integer(c, "BrickId"),
-                Counter(c, "ActualRows")?.ToString(CultureInfo.InvariantCulture),
-                Counter(c, "ActualExecutions")?.ToString(CultureInfo.InvariantCulture),
-                Counter(c, "ActualRowsRead")?.ToString(CultureInfo.InvariantCulture),
-                Counter(c, "ActualEndOfScans")?.ToString(CultureInfo.InvariantCulture))).ToArray()
+                CounterText(c, "ActualRows"), CounterText(c, "ActualExecutions"),
+                CounterText(c, "ActualRowsRead"), CounterText(c, "ActualEndOfScans"))
+            {
+                ExecutionMode = (string?)c.Attribute("ActualExecutionMode") is "Row" or "Batch"
+                    ? (string?)c.Attribute("ActualExecutionMode") : null,
+                CpuTimeMs = CounterText(c, "ActualCPUms"),
+                ElapsedTimeMs = CounterText(c, "ActualElapsedms")
+            }).ToArray()
         };
     }
 
@@ -319,6 +327,9 @@ public static class ShowplanParser
     private static ulong? Counter(XElement element, string name) =>
         ulong.TryParse(((string?)element.Attribute(name))?.Trim(), NumberStyles.AllowLeadingSign,
             CultureInfo.InvariantCulture, out var value) ? value : null;
+
+    private static string? CounterText(XElement element, string name) =>
+        Counter(element, name)?.ToString(CultureInfo.InvariantCulture);
 
     private static int? Integer(XElement element, string name) =>
         int.TryParse((string?)element.Attribute(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : null;

@@ -29,6 +29,9 @@ export interface PlanOperator {
   workerCounters?: {
     thread: number | null; brickId: number | null; actualRows: string | null;
     actualExecutions: string | null; actualRowsRead: string | null; actualEndOfScans: string | null;
+    executionMode?: 'Row' | 'Batch';
+    cpuTimeMs?: string | null;
+    elapsedTimeMs?: string | null;
   }[];
 }
 
@@ -39,6 +42,7 @@ export interface QueryPlan {
   queryVariantId: number | null;
   rootOperatorKeys: string[];
   operatorKeys: string[];
+  timeStats?: { cpuTimeMs: string | null; elapsedTimeMs: string | null };
 }
 
 export interface PlanStatement {

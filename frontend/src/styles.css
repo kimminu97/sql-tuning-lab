@@ -134,6 +134,28 @@ button:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
 .finding-plan-link { margin-top: .85rem; border-top: 1px solid #405266; }
 .finding-plan-link button { margin-top: .65rem; }
 #plan-heading:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
+.plan-compare-panel { margin-top: 1.25rem; overflow-wrap: anywhere; }
+.compare-sides { display: grid; gap: 1rem; margin-block: .75rem; }
+.compare-sides > * { min-width: 0; }
+.compare-sides label { display: block; }
+.compare-sides select, .compare-sides input[type=file] { display: block; max-width: 100%; margin-top: .35rem; }
+.plan-compare-panel select, .plan-compare-panel input::file-selector-button, .compare-sides > section > button {
+  padding: .3rem .55rem; border: 1px solid #639b91; border-radius: .35rem; background: #263645;
+}
+.compare-sides > section > button { margin-block: .6rem; cursor: pointer; }
+.compare-result { margin-top: 1rem; }
+.compare-result h3 { font-weight: 700; margin-block: 1rem .4rem; }
+.compare-result h4, .compare-table caption { text-align: start; font-weight: 650; }
+.compare-result > details { margin-block: 1rem; border-block-start: 1px solid #405266; padding-top: .65rem; }
+.compare-result summary { cursor: pointer; color: #a9eadb; }
+.compare-table { margin-block: .8rem; }
+.compare-table table { table-layout: fixed; }
+.compare-table th:first-child { width: 37%; }
+.compare-table :is(td, th) { padding: .4rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.compare-table:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 2px; }
+@media (min-width: 800px) {
+  .compare-sides { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (min-width: 640px) {
   .plan-graph .plan-selected dl {
     display: grid; grid-template-columns: max-content minmax(0, 1fr);

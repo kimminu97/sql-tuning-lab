@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SqlTuningLab.Core.ExecutionPlans;
 
 public record PlanInformation(string? Version, string? Build, string RuntimeStatus);
@@ -28,7 +30,11 @@ public record PlanQuery(string PlanKey, int PlanIndex, string? OperationType, in
 {
     public List<string> RootOperatorKeys { get; } = [];
     public List<string> OperatorKeys { get; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PlanQueryTime? TimeStats { get; init; }
 }
+
+public record PlanQueryTime(string? CpuTimeMs, string? ElapsedTimeMs);
 
 public record PlanOperator(int StatementId, int? NodeId, string? PhysicalOp, string? LogicalOp,
     string Category, double? EstimateRows, double? EstimatedTotalSubtreeCost, int CounterCount,
@@ -50,7 +56,15 @@ public record PlanOperator(int StatementId, int? NodeId, string? PhysicalOp, str
 }
 
 public record PlanWorkerCounter(int? Thread, int? BrickId, string? ActualRows, string? ActualExecutions,
-    string? ActualRowsRead, string? ActualEndOfScans);
+    string? ActualRowsRead, string? ActualEndOfScans)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExecutionMode { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CpuTimeMs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ElapsedTimeMs { get; init; }
+}
 public record PlanWarning(int? NodeId, string Kind);
 public record MissingIndex(string? Database, string? Schema, string? Table, double? EstimatedImpact,
     string[] Equality, string[] Inequality, string[] Include);

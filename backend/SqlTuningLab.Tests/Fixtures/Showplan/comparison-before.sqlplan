@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.571" Build="16.0.1000.6">
+  <!-- Synthetic comparison fixture. -->
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementType="SELECT" StatementId="44" StatementText="SELECT Id FROM dbo.Sample" StatementSubTreeCost="0.55">
+          <QueryPlan>
+            <MissingIndexes><MissingIndexGroup Impact="30"><MissingIndex Database="[SyntheticDb]" Schema="[dbo]" Table="[Sample]"><ColumnGroup Usage="EQUALITY"><Column Name="[Id]" ColumnId="1" /></ColumnGroup></MissingIndex></MissingIndexGroup></MissingIndexes>
+            <Warnings><PlanAffectingConvert ConvertIssue="Seek Plan" Expression="SYNTHETIC_EXPRESSION_MARKER" /></Warnings>
+            <QueryTimeStats CpuTime="7" ElapsedTime="12" />
+            <RelOp NodeId="0" PhysicalOp="Sort" LogicalOp="Sort" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="16" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList />
+              <Sort Distinct="false">
+                <OrderBy><OrderByColumn Ascending="true"><ColumnReference Column="Id" /></OrderByColumn></OrderBy>
+                <RelOp NodeId="7" PhysicalOp="Table Scan" LogicalOp="Table Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="16" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+                  <OutputList />
+                  <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualRows="10" ActualRowsRead="100" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualCPUms="2" ActualElapsedms="5" /></RunTimeInformation>
+                  <TableScan Ordered="false"><Object Table="[Sample]" /></TableScan>
+                </RelOp>
+              </Sort>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementType="SELECT" StatementId="11">
+          <QueryPlan>
+            <RelOp NodeId="0" PhysicalOp="Table Scan" LogicalOp="Table Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="16" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList />
+              <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualRows="0" ActualRowsRead="32" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualCPUms="2" ActualElapsedms="5" /></RunTimeInformation>
+              <TableScan Ordered="false"><Object Table="[Sample]" /></TableScan>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>

@@ -48,13 +48,16 @@ const GraphScene = memo(function GraphScene({ layout, selected, focus }: { layou
   );
 });
 
-function GraphViewport({ layout, review }: { layout: GraphLayout; review?: OperatorReview }) {
+function GraphViewport({ layout, review, initialOperatorKey, onSelectOperator }: {
+  layout: GraphLayout; review?: OperatorReview; onSelectOperator?: (op: PlanOperator) => void;
+  initialOperatorKey?: string;
+}) {
   const viewport = useRef<HTMLDivElement>(null);
   const hintId = useId();
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   const [manual, setManual] = useState<View | null>(null);
-  const [selected, setSelected] = useState(layout.nodes[0]);
-  const [focus, setFocus] = useState(layout.nodes[0].key);
+  const [selected, setSelected] = useState(() => layout.nodes.find(node => node.key === initialOperatorKey) ?? layout.nodes[0]);
+  const [focus, setFocus] = useState(selected.key);
   const drag = useRef<{ pointerId: number; x: number; y: number; view: View } | null>(null);
   const fit = fitView(layout, size);
   const view = manual ?? fit;
@@ -161,7 +164,10 @@ function GraphViewport({ layout, review }: { layout: GraphLayout; review?: Opera
         }}
         onClick={event => {
           const node = layout.nodes[nodeIndex(event.target)];
-          if (node) setSelected(node);
+          if (node) {
+            setSelected(node);
+            onSelectOperator?.(node.operator);
+          }
         }}>
         <div className="plan-graph-stage" style={{ width: layout.width, height: layout.height,
           transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
@@ -177,8 +183,10 @@ function GraphViewport({ layout, review }: { layout: GraphLayout; review?: Opera
   );
 }
 
-export function ExecutionPlanGraph({ plan, operators, review }: {
+export function ExecutionPlanGraph({ plan, operators, review, initialOperatorKey, onSelectOperator }: {
   plan: QueryPlan; operators: ReadonlyMap<string, PlanOperator>; review?: OperatorReview;
+  initialOperatorKey?: string;
+  onSelectOperator?: (op: PlanOperator) => void;
 }) {
   const graph = useMemo(() => {
     if (plan.operatorKeys.length > maxGraphNodes) return { kind: 'limit' } as const;
@@ -190,5 +198,6 @@ export function ExecutionPlanGraph({ plan, operators, review }: {
     return <p role="status">그래프는 계획당 최대 {maxGraphNodes}개 연산자를 표시합니다. 이 계획은 목록 또는 계층 보기에서 탐색할 수 있습니다.</p>;
   if (graph.kind === 'invalid') return <p role="alert">그래프를 표시할 수 없습니다. {graph.reason}</p>;
   if (graph.layout.nodes.length === 0) return <p role="status">그래프에 표시할 연산자가 없습니다.</p>;
-  return <GraphViewport layout={graph.layout} review={review} />;
+  return <GraphViewport layout={graph.layout} review={review}
+    initialOperatorKey={initialOperatorKey} onSelectOperator={onSelectOperator} />;
 }

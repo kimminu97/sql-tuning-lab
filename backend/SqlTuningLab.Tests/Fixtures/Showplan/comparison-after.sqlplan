@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.571" Build="16.0.1000.6">
+  <!-- Synthetic comparison fixture. -->
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementType="SELECT" StatementId="27" StatementText="SELECT Id FROM dbo.RevisedSample">
+          <QueryPlan>
+            <RelOp NodeId="0" PhysicalOp="Index Seek" LogicalOp="Index Seek" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="16" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList />
+              <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualRows="10" ActualRowsRead="14" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualCPUms="1" ActualElapsedms="3" /></RunTimeInformation>
+              <IndexScan Ordered="true"><Object Table="[Sample]" Index="[IX_Sample]" /></IndexScan>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+        <StmtSimple StatementType="SELECT" StatementId="80" StatementText="SELECT Id FROM dbo.Sample" StatementSubTreeCost="0.24">
+          <QueryPlan>
+            <QueryTimeStats CpuTime="4" ElapsedTime="7" />
+            <RelOp NodeId="0" PhysicalOp="Index Seek" LogicalOp="Index Seek" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="16" EstimateCPU="0.01" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList />
+              <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualRows="10" ActualRowsRead="22" ActualExecutions="1" ActualEndOfScans="1" ActualExecutionMode="Row" ActualCPUms="1" ActualElapsedms="3" /></RunTimeInformation>
+              <IndexScan Ordered="true"><Object Table="[Sample]" Index="[IX_Sample]" /></IndexScan>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>

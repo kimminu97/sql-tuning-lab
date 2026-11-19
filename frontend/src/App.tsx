@@ -1,4 +1,5 @@
 import { ExecutionPlanPanel } from './components/ExecutionPlanPanel';
+import { PlanComparisonPanel } from './components/PlanComparisonPanel';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { analyzeSql } from './api/analysisApi';
 import { AnalysisPanel, type AnalysisState } from './components/AnalysisPanel';
@@ -109,6 +110,7 @@ export default function App() {
       <ExecutionPlanPanel onUpload={changeUpload} navigation={navigation}
         reviewed={navigation ? session?.reviewed.get(navigation.sqlStatementKey) : undefined}
         onReview={navigation ? review => links.markOperator(navigation.sqlStatementKey, review) : undefined} />
+      <PlanComparisonPanel />
     </main>
   );
 }
