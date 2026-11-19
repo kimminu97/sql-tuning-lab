@@ -50,6 +50,8 @@ npm.cmd run dev
 
 수치 차이는 후 값에서 전 값을 뺀 값입니다. 추정 비용과 실제 기록을 구분하고, 실행 조건이나 카운터 기준을 확인하기 어려운 경우 비교를 보류합니다. 구조적 후보는 대응을 검토할 근거를 제공합니다. [연산자 대응 기준과 SSMS 대조 체크리스트](docs/phase6/operator-matching-design.md) · [문장 및 런타임 비교 기준](docs/phase6/execution-plan-comparison-design.md)
 
+공개 Showplan 10개의 계층과 런타임 카운터를 독립 XML 조회로 대조했습니다. 전후 대응 정확도는 Microsoft 공개 비교 쌍의 수동 확인 범위와 별도 합성 사례에서 측정했습니다. SSMS 직접 대조와 실제 업무의 성능 효과 검증은 남아 있습니다. [실제 Showplan 검증 결과와 재현 절차](docs/phase6/real-showplan-validation-report.md)
+
 ## Windows에서 검증
 
 ```powershell

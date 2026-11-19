@@ -96,6 +96,15 @@ test('holds incomplete identity, missing predicates, and uncorroborated parent c
   expect(moved[0]).toMatchObject({ status: 'uncertain', reason: expect.stringContaining('문맥') });
 });
 
+test.each([
+  [{ output: 31 }, 'OutputList XML이 다릅니다.'],
+  [{ predicate: 41 }, '조건 XML의 기록 여부 또는 내용이 다릅니다.'],
+] as const)('holds a unique access group when recorded comparison evidence changes', (change, reason) => {
+  const result = matches([{}], [{ comparisonEvidence: objectEvidence(1, change) }]);
+  expect(result).toHaveLength(2);
+  expect(result.every(row => row.status === 'uncertain' && row.reason === reason)).toBe(true);
+});
+
 test('preserves plan membership and analyzes past the graph display limit', () => {
   const before = forest(Array.from({ length: 501 }, () => ({})));
   const after = forest(Array.from({ length: 501 }, (_, i) => ({ nodeId: 700 - i })), 'b1/s1/p2');

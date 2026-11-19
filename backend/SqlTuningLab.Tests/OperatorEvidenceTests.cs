@@ -66,6 +66,22 @@ public class OperatorEvidenceTests(WebApplicationFactory<Program> factory) : ICl
     }
 
     [Fact]
+    public void SharesEvidenceAcrossDifferentXmlIndentation()
+    {
+        // The public Microsoft comparison files serialize identical output columns at different depths.
+        var pool = new OperatorEvidencePool();
+        var compact = Read(pool, "same value", "Schema='[dbo]'");
+        var indented = Read(pool, "same value", "Schema='[dbo]'", "\n                ");
+        var comparison = compact.CompareWith(indented);
+        var left = Assert.Single(comparison.BeforePlanSummary.Statements[0].Operators).ComparisonEvidence!;
+        var right = Assert.Single(comparison.AfterPlanSummary.Statements[0].Operators).ComparisonEvidence!;
+        Assert.NotNull(left.Output);
+        Assert.NotNull(left.Predicate);
+        Assert.Equal(left.Output, right.Output);
+        Assert.Equal(left.Predicate, right.Predicate);
+    }
+
+    [Fact]
     public void HoldsOverlargeFragments()
     {
         var pool = new OperatorEvidencePool();
@@ -76,16 +92,16 @@ public class OperatorEvidenceTests(WebApplicationFactory<Program> factory) : ICl
         Assert.Null(evidence.Predicate);
     }
 
-    private static PlanComparisonInput Read(OperatorEvidencePool pool, string literal, string schema)
+    private static PlanComparisonInput Read(OperatorEvidencePool pool, string literal, string schema, string indent = "")
     {
         var xml = $"""
             <ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan">
               <BatchSequence><Batch><Statements><StmtSimple><QueryPlan>
                 <RelOp PhysicalOp="Table Scan" LogicalOp="Table Scan">
-                  <OutputList><ColumnReference Column="Id"/></OutputList>
+                  <OutputList>{indent}<ColumnReference Column="Id"/>{indent}</OutputList>
                   <TableScan>
                     <Object Database="[Db]" {schema} Table="[Sample]"/>
-                    <Predicate><ScalarOperator><Const ConstValue="'{literal}'"/></ScalarOperator></Predicate>
+                    <Predicate>{indent}<ScalarOperator><Const ConstValue="'{literal}'"/></ScalarOperator>{indent}</Predicate>
                   </TableScan>
                 </RelOp>
               </QueryPlan></StmtSimple></Statements></Batch></BatchSequence>

@@ -17,7 +17,7 @@ Phase 6-B는 선택한 전후 문장과 각 문장의 QueryPlan 안에서 구조
 
 두 파일은 기존 로컬 비교 API에서 파싱한다. 비교 요청 하나에서만 유효한 정수 토큰을 발급한다. 같은 항목에서 토큰이 같으면 XML 파서가 읽은 기록이 동일하다는 뜻이다. 토큰 자체에는 개체명, 필터나 출력 식, 리터럴이 들어 있지 않으며 요청 간에 비교할 수 없다. 기존 Missing Index 상세에는 기존 동작대로 XML에 기록된 개체와 컬럼명이 표시된다.
 
-파싱한 조건은 요소 순서, 속성 및 텍스트를 기준으로 비교한다. 공백, 대소문자, 리터럴 또는 함수 의미를 SQL 규칙으로 정규화하지 않는다. 같은 동작을 표현한 두 조건도 XML이 다르면 차이 또는 보류로 표시될 수 있다. 비교 항목은 직렬화된 XML 기준 16 Ki 문자로 제한한다. 다른 네임스페이스 요소나 하위 RelOp가 포함된 항목은 보류한다. 파일 크기, DTD, 네트워크 해석, 깊이 및 XML 요소·속성 제한은 기존 파서를 따른다. [Microsoft Showplan XML 스키마](https://schemas.microsoft.com/sqlserver/2004/07/showplan/) · [SQL Server 논리·물리 연산자 참조](https://learn.microsoft.com/en-us/sql/relational-databases/showplan-logical-and-physical-operators-reference)
+파싱한 조건은 요소 순서, 속성 및 텍스트를 기준으로 비교한다. Phase 6-C부터 비교용 트리를 읽을 때 XML의 들여쓰기 공백 노드를 제외한다. 리터럴 내부 공백, 대소문자 또는 함수 의미를 SQL 규칙으로 정규화하지 않는다. 같은 동작을 표현한 두 조건도 XML이 다르면 차이 또는 보류로 표시될 수 있다. 비교 항목은 직렬화된 XML 기준 16 Ki 문자로 제한한다. 다른 네임스페이스 요소나 하위 RelOp가 포함된 항목은 보류한다. 파일 크기, DTD, 네트워크 해석, 깊이 및 XML 요소·속성 제한은 기존 파서를 따른다. [실제 Showplan 재현과 측정](real-showplan-validation-report.md) · [Microsoft Showplan XML 스키마](https://schemas.microsoft.com/sqlserver/2004/07/showplan/) · [SQL Server 논리·물리 연산자 참조](https://learn.microsoft.com/en-us/sql/relational-databases/showplan-logical-and-physical-operators-reference)
 
 ## 자동 후보와 모호한 대응
 

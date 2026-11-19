@@ -48,6 +48,8 @@ public static class ShowplanParser
                 }
             }
             input.Position = 0;
+            // Comparison tokens should preserve content, without indentation from each node's XML depth.
+            settings.IgnoreWhitespace = evidence is not null;
             using var safeReader = XmlReader.Create(input, settings);
             root = XElement.Load(safeReader);
         }
