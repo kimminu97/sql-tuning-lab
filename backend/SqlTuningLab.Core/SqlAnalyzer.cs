@@ -8,10 +8,14 @@ public record Finding(string RuleId, string Severity, string Title, string Messa
     bool RequiresExecutionPlan, string Verification)
 {
     public ImprovementSuggestion? Improvement { get; init; }
+    public string? StatementKey { get; init; }
 }
 public record SyntaxError(string Message, int Line, int Column);
 public record AnalysisResult(bool ParseSucceeded, IReadOnlyList<Finding> Findings,
-    IReadOnlyList<SyntaxError> ParseErrors, string Disclaimer);
+    IReadOnlyList<SyntaxError> ParseErrors, string Disclaimer)
+{
+    public IReadOnlyList<SqlStatementSpan> Statements { get; init; } = [];
+}
 
 public static class SqlAnalyzer
 {
@@ -20,8 +24,7 @@ public static class SqlAnalyzer
 
     public static AnalysisResult Analyze(string sql)
     {
-        using var reader = new StringReader(sql);
-        var fragment = new TSql160Parser(initialQuotedIdentifiers: true).Parse(reader, out var errors);
+        var fragment = Parse(sql, out var errors);
         if (errors.Count > 0)
         {
             // ScriptDom messages can quote user input. Return the error code and source location.
@@ -44,6 +47,14 @@ public static class SqlAnalyzer
             .ThenBy(finding => finding.EndColumn)
             .ThenBy(finding => finding.RuleId, StringComparer.Ordinal)
             .ToArray();
-        return new(true, findings, [], Disclaimer);
+        var source = new SqlStatementSpans(sql);
+        var statements = source.Read(fragment);
+        return new(true, source.Assign(statements, findings), [], Disclaimer) { Statements = statements };
+    }
+
+    internal static TSqlFragment Parse(string sql, out IList<ParseError> errors)
+    {
+        using var reader = new StringReader(sql);
+        return new TSql160Parser(initialQuotedIdentifiers: true).Parse(reader, out errors);
     }
 }

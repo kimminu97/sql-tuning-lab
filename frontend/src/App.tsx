@@ -3,14 +3,25 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { analyzeSql } from './api/analysisApi';
 import { AnalysisPanel, type AnalysisState } from './components/AnalysisPanel';
 import { SqlEditor, type SqlEditorHandle } from './components/SqlEditor';
+import { describeLink, linkLabels, planStatementLabel, SqlPlanLinkPanel, sqlStatementLabel } from './components/SqlPlanLinkPanel';
+import { useSqlPlanLinks, type PlanUpload } from './useSqlPlanLinks';
+import type { AnalysisResult, Finding } from './types/analysis';
 
 const initialSql = 'SELECT *\nFROM dbo.Orders;';
+type OpenLink = { analysis: AnalysisResult; upload: PlanUpload; sqlStatementKey: string; planStatementKey: string };
 
 export default function App() {
   const [sql, setSql] = useState(initialSql);
   const [state, setState] = useState<AnalysisState>({ kind: 'idle' });
+  const [upload, setUpload] = useState<PlanUpload | null>(null);
+  const [openLink, setOpenLink] = useState<OpenLink | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const editor = useRef<SqlEditorHandle>(null);
+  const analysis = state.kind === 'result' && state.result.parseSucceeded ? state.result : null;
+  const links = useSqlPlanLinks(sql, analysis, upload);
+  const session = links.current;
+  const navigation = openLink && session && openLink.analysis === session.analysis && openLink.upload === session.upload &&
+    links.linkFor(openLink.sqlStatementKey).planStatementKey === openLink.planStatementKey ? openLink : null;
 
   useEffect(() => () => activeRequest.current?.abort(), []);
 
@@ -18,12 +29,19 @@ export default function App() {
     activeRequest.current?.abort();
     setSql(value);
     setState({ kind: 'idle' });
+    setOpenLink(null);
+  }, []);
+
+  const changeUpload = useCallback((value: PlanUpload | null) => {
+    setUpload(value);
+    setOpenLink(null);
   }, []);
 
   async function analyze() {
     activeRequest.current?.abort();
     const controller = new AbortController();
     activeRequest.current = controller;
+    setOpenLink(null);
     setState({ kind: 'loading' });
     try {
       const result = await analyzeSql(sql, controller.signal);
@@ -36,6 +54,32 @@ export default function App() {
     } finally {
       if (activeRequest.current === controller) activeRequest.current = null;
     }
+  }
+
+  function openPlan(sqlStatementKey: string) {
+    const target = links.linkFor(sqlStatementKey).planStatementKey;
+    if (!session || !target) return;
+    setOpenLink({ analysis: session.analysis, upload: session.upload, sqlStatementKey, planStatementKey: target });
+    document.getElementById('plan-heading')?.focus();
+  }
+
+  function renderLink(finding: Finding) {
+    if (!session) return null;
+    const statement = session.analysis.statements?.find(item => item.statementKey === finding.statementKey);
+    if (!statement) return <p className="finding-plan-link">연결 불확실 · 진단을 독립 SQL 문장 범위에 배정할 수 없습니다.</p>;
+    const link = links.linkFor(statement.statementKey);
+    const plan = session.upload.result.statements.find(item => item.statementKey === link.planStatementKey);
+    const review = session.reviewed.get(statement.statementKey);
+    const operator = review && plan?.operators.find(item => item.operatorKey === review.operatorKey && item.planKey === review.planKey);
+    return (
+      <div className="finding-plan-link">
+        <p>SQL 문장 · {sqlStatementLabel(statement)}</p>
+        <p><strong>{linkLabels[link.status]}</strong> · {describeLink(link)}</p>
+        {plan && <p>실행계획 문장 · {planStatementLabel(plan)}</p>}
+        {operator && <p>사용자가 지정한 검토 연산자 · {operator.physicalOp} · NodeId {operator.nodeId ?? '미기록'}</p>}
+        {plan && <button type="button" onClick={() => openPlan(statement.statementKey)}>관련 실행계획 열기</button>}
+      </div>
+    );
   }
 
   return (
@@ -55,9 +99,16 @@ export default function App() {
           </header>
           <SqlEditor initialSql={initialSql} onChange={changeSql} editorRef={editor} />
         </section>
-        <AnalysisPanel state={state} onSelect={range => editor.current?.highlight(range)} />
+        <AnalysisPanel state={state} onSelect={range => editor.current?.highlight(range)} renderLink={renderLink} />
       </div>
-      <ExecutionPlanPanel />
+      {session && <SqlPlanLinkPanel statements={session.analysis.statements!} plans={session.upload.result.statements}
+        linkFor={links.linkFor} setManual={(key, target) => {
+          links.setManual(key, target);
+          setOpenLink(previous => previous?.sqlStatementKey === key ? null : previous);
+        }} open={openPlan} />}
+      <ExecutionPlanPanel onUpload={changeUpload} navigation={navigation}
+        reviewed={navigation ? session?.reviewed.get(navigation.sqlStatementKey) : undefined}
+        onReview={navigation ? review => links.markOperator(navigation.sqlStatementKey, review) : undefined} />
     </main>
   );
 }

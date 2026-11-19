@@ -1,8 +1,10 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import App from './App';
 import type { AnalysisResult } from './types/analysis';
+import type { PlanResult } from './api/executionPlanApi';
+import type { AutomaticLink } from './api/sqlPlanLinkApi';
 
 const { highlight } = vi.hoisted(() => ({ highlight: vi.fn() }));
 vi.mock('./components/SqlEditor', async () => {
@@ -214,4 +216,174 @@ test('copies only the candidate and preserves source, keyboard navigation, and e
   expect(highlight).toHaveBeenCalledWith(columnFunction);
   await user.type(editor, ' ');
   expect(screen.queryByRole('button', { name: '후보 SQL 복사' })).toBeNull();
+});
+
+const sourceKey = 'sql-b1/s1';
+const planKey = 'b1/s2';
+const linkedAnalysis: AnalysisResult = {
+  ...clean, findings: [{ ...finding, statementKey: sourceKey }],
+  statements: [{ statementKey: sourceKey, batchIndex: 1, statementIndex: 1, kind: 'SelectStatement',
+    isNested: false, startOffset: 0, endOffset: 25, startLine: 1, startColumn: 1, endLine: 2, endColumn: 17 }],
+};
+const planResponse: PlanResult = {
+  planInformation: { version: null, build: null, runtimeStatus: 'absent' },
+  limitations: [],
+  statements: [
+    { id: 1, batch: 1, statementKey: 'b1/s1', xmlStatementId: 1, elementType: 'StmtUseDb',
+      statementType: null, hasStatementText: false, estimatedCost: null, operators: [], warnings: [], missingIndexes: [] },
+    {
+      id: 2, batch: 1, statementKey: planKey, xmlStatementId: 9, elementType: 'StmtSimple', statementType: 'SELECT',
+      hasStatementText: true, estimatedCost: null, warnings: [], missingIndexes: [],
+      queryPlans: ['p1', 'p2'].map((planKey, index) => ({ planKey, planIndex: index + 1, operationType: null,
+        queryVariantId: null, rootOperatorKeys: [planKey + '/o1'], operatorKeys: [planKey + '/o1'] })),
+      operators: ['p1', 'p2'].map((planKey, index) => ({
+        operatorKey: planKey + '/o1', planKey, statementId: 2, nodeId: 0,
+        physicalOp: index === 0 ? 'Index Seek' : 'Table Scan', logicalOp: 'Select', category: '기타',
+        parentOperatorKey: null, childOperatorKeys: [], estimateRows: 1, estimatedTotalSubtreeCost: null, counterCount: 0,
+        actualRows: null, actualRowsRead: null, actualExecutions: null, actualRowsPerExecution: null,
+        actualToEstimatedRatio: null, reviewCardinality: false,
+      })),
+    },
+  ],
+};
+const automatic: AutomaticLink = { sqlStatementKey: sourceKey, planStatementKey: planKey, status: 'automatic', reason: 'exact-text' };
+const uncertain: AutomaticLink = { sqlStatementKey: sourceKey, planStatementKey: null, status: 'uncertain', reason: 'duplicate-plan' };
+const unlinked: AutomaticLink = { sqlStatementKey: sourceKey, planStatementKey: null, status: 'unlinked', reason: 'no-plan-text' };
+
+function mockLinks(match: () => Response | Promise<Response>) {
+  const fetch = vi.fn((url: string, _options: RequestInit) => {
+    if (url === '/api/analyze') return Promise.resolve(Response.json(linkedAnalysis));
+    if (url === '/api/execution-plan/analyze') return Promise.resolve(Response.json(planResponse));
+    if (url === '/api/sql-plan-links') return Promise.resolve(match());
+    throw new Error('Unexpected API request');
+  });
+  vi.stubGlobal('fetch', fetch);
+  return fetch;
+}
+
+function uploadPlan(name = 'first.sqlplan') {
+  const bytes = new Uint8Array([60]).buffer;
+  const file = new File([new Uint8Array([0])], name);
+  Object.defineProperty(file, 'arrayBuffer', { value: () => Promise.resolve(bytes) });
+  fireEvent.change(screen.getByLabelText(/SQL Server 실행계획/), { target: { files: [file] } });
+}
+
+const linkArea = () => within(screen.getByRole('region', { name: 'SQL · 실행계획 문장 연결' }));
+const findLinkArea = async () => within(await screen.findByRole('region', { name: 'SQL · 실행계획 문장 연결' }));
+const findArea = () => within(screen.getByRole('region', { name: '분석 결과' }));
+const planArea = () => within(screen.getByRole('region', { name: '실행계획 파일 분석' }));
+const markButton = () => planArea().getByRole('button', { name: '검토 연산자로 지정' });
+
+test('opens the exact linked statement from the diagnosis and marks only the chosen plan and operator', async () => {
+  const fetch = mockLinks(() => Response.json([automatic]));
+  render(<App />);
+  await clickAnalyze();
+  await findArea().findByText('SELECT * 사용');
+  expect(screen.queryByRole('region', { name: 'SQL · 실행계획 문장 연결' })).toBeNull();
+  uploadPlan();
+  await (await findLinkArea()).findByText('자동 확인된 일치', { exact: true });
+  const request = fetch.mock.calls.find(([url]) => url === '/api/sql-plan-links')![1];
+  expect(request).toMatchObject({ method: 'POST', mode: 'same-origin', redirect: 'error' });
+  const body = request.body as FormData;
+  expect(Array.from(body.keys())).toEqual(['sql', 'plan']);
+  const part = body.get('plan') as File;
+  expect(part.name).toBe('execution.sqlplan');
+  const compared = await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(part);
+  });
+  expect(new Uint8Array(compared)).toEqual(new Uint8Array([60]));
+
+  const open = findArea().getByRole('button', { name: '관련 실행계획 열기' });
+  open.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(document.activeElement).toBe(planArea().getByRole('heading', { name: '실행계획 파일 분석' }));
+  await planArea().findByRole('group', { name: '연산자 그래프' });
+  expect(markButton().getAttribute('aria-pressed')).toBe('false');
+  await userEvent.click(planArea().getByRole('button', { name: /Index Seek.*NodeId 0/ }));
+  await userEvent.click(markButton());
+  expect(findArea().getByText(/사용자가 지정한 검토 연산자.*Index Seek/)).toBeTruthy();
+
+  const query = planArea().getByRole('combobox', { name: /QueryPlan 선택/ });
+  await userEvent.selectOptions(query, '1');
+  expect(markButton().getAttribute('aria-pressed')).toBe('false');
+  await userEvent.click(markButton());
+  expect(findArea().getByText(/사용자가 지정한 검토 연산자.*Table Scan/)).toBeTruthy();
+  await userEvent.selectOptions(query, '0');
+  expect(markButton().getAttribute('aria-pressed')).toBe('false');
+});
+
+test('offers a manual link for ambiguous matches and labels it separately', async () => {
+  mockLinks(() => Response.json([uncertain]));
+  render(<App />);
+  uploadPlan();
+  await planArea().findByText(/분석이 완료되었습니다/);
+  expect(screen.queryByRole('region', { name: 'SQL · 실행계획 문장 연결' })).toBeNull();
+  await clickAnalyze();
+  expect((await (await findLinkArea()).findByText(/같은 문장이 실행계획/)).textContent).toContain('여러 번');
+  expect(findArea().queryByRole('button', { name: '관련 실행계획 열기' })).toBeNull();
+  await userEvent.selectOptions(linkArea().getByRole('combobox', { name: /연결할 실행계획 문장/ }), planKey);
+  await userEvent.click(linkArea().getByRole('button', { name: '사용자 지정 연결 저장' }));
+  expect(findArea().getByText('사용자 지정 연결')).toBeTruthy();
+  expect(findArea().queryByText('자동 확인된 일치')).toBeNull();
+  await userEvent.click(linkArea().getByRole('button', { name: '수동 연결 해제' }));
+  expect(findArea().getByText('연결 불확실')).toBeTruthy();
+});
+
+test('discards a previous comparison when the file changes even if new plans reuse the same keys', async () => {
+  let finish!: (response: Response) => void;
+  const late = new Promise<Response>(resolve => { finish = resolve; });
+  const match = vi.fn().mockReturnValueOnce(late).mockImplementation(() => Response.json([unlinked]));
+  const fetch = mockLinks(match);
+  render(<App />);
+  await clickAnalyze();
+  uploadPlan();
+  await waitFor(() => expect(match).toHaveBeenCalledTimes(1));
+  const oldSignal = fetch.mock.calls.find(([url]) => url === '/api/sql-plan-links')![1].signal;
+  await userEvent.selectOptions(linkArea().getByRole('combobox', { name: /연결할 실행계획 문장/ }), planKey);
+  await userEvent.click(linkArea().getByRole('button', { name: '사용자 지정 연결 저장' }));
+  uploadPlan('replacement.sqlplan');
+  await (await findLinkArea()).findByText(/비교할 문장 텍스트가 없습니다/);
+  expect(oldSignal?.aborted).toBe(true);
+  await act(async () => { finish(Response.json([automatic])); });
+  expect(findArea().getByText('연결되지 않음')).toBeTruthy();
+  expect(findArea().queryByRole('button', { name: '관련 실행계획 열기' })).toBeNull();
+});
+
+test('invalidates old links and review controls immediately when SQL changes', async () => {
+  const match = vi.fn().mockImplementationOnce(() => Response.json([automatic]))
+    .mockImplementation(() => Response.json([unlinked]));
+  mockLinks(match);
+  render(<App />);
+  await clickAnalyze();
+  uploadPlan();
+  const open = await findArea().findByRole('button', { name: '관련 실행계획 열기' });
+  await userEvent.click(open);
+  await userEvent.click(markButton());
+  await userEvent.type(screen.getByRole('textbox', { name: 'T-SQL 입력' }), ' ');
+  expect(screen.queryByRole('region', { name: 'SQL · 실행계획 문장 연결' })).toBeNull();
+  expect(planArea().queryByRole('button', { name: '검토 연산자로 지정' })).toBeNull();
+  expect(planArea().getByRole('group', { name: '연산자 그래프' })).toBeTruthy();
+  await clickAnalyze();
+  await (await findLinkArea()).findByText(/비교할 문장 텍스트가 없습니다/);
+  expect(findArea().queryByText(/사용자가 지정한 검토 연산자/)).toBeNull();
+});
+
+test('keeps a user choice when the automatic result arrives for the same snapshot', async () => {
+  let finish!: (response: Response) => void;
+  mockLinks(() => new Promise<Response>(resolve => { finish = resolve; }));
+  render(<App />);
+  await clickAnalyze();
+  uploadPlan();
+  const panel = await findLinkArea();
+  await userEvent.selectOptions(panel.getByRole('combobox', { name: /연결할 실행계획 문장/ }), 'b1/s1');
+  await userEvent.click(panel.getByRole('button', { name: '사용자 지정 연결 저장' }));
+  await act(async () => { finish(Response.json([automatic])); });
+  expect(panel.getByRole('status').textContent).toContain('사용자 지정 연결');
+  expect(panel.getByRole('status').textContent).toContain('문장 1');
+  await userEvent.click(panel.getByRole('button', { name: '수동 연결 해제' }));
+  expect(panel.getByRole('status').textContent).toContain('자동 확인된 일치');
+  expect(panel.getByRole('status').textContent).toContain('문장 2');
 });

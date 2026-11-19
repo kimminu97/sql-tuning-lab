@@ -68,7 +68,7 @@ export interface PlanResult {
   limitations: string[];
 }
 
-export async function analyzePlan(file: File, signal: AbortSignal): Promise<PlanResult> {
+export async function analyzePlan(file: File, signal: AbortSignal): Promise<{ result: PlanResult; snapshot: Blob }> {
   if (!file.name.toLowerCase().endsWith('.sqlplan')) throw new Error('.sqlplan 파일을 선택하세요.');
   if (!file.size) throw new Error('빈 파일입니다.');
   if (file.size > maxPlanBytes) throw new Error('파일은 최대 10 MiB까지 분석할 수 있습니다.');
@@ -92,5 +92,5 @@ export async function analyzePlan(file: File, signal: AbortSignal): Promise<Plan
     const error = await response.json().catch(() => null);
     throw new Error(error?.message ?? '실행계획 분석 요청에 실패했습니다.');
   }
-  return response.json();
+  return { result: await response.json(), snapshot: new Blob([bytes], { type: 'application/xml' }) };
 }

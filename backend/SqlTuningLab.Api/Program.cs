@@ -38,6 +38,7 @@ app.MapPost("/api/analyze", async (HttpRequest request, CancellationToken cancel
 });
 
 app.MapPost("/api/execution-plan/analyze", ExecutionPlanEndpoint.Analyze);
+app.MapPost("/api/sql-plan-links", SqlPlanLinkEndpoint.Match);
 
 app.Run();
 

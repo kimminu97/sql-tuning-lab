@@ -5,6 +5,8 @@ export async function analyzeSql(sql: string, signal: AbortSignal): Promise<Anal
   try {
     response = await fetch('/api/analyze', {
       method: 'POST',
+      mode: 'same-origin',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sql, dialect: 'tsql' }),
       signal,

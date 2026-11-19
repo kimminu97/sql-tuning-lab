@@ -12,7 +12,12 @@ public static class ShowplanParser
     private static readonly XNamespace Ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
 
     // The endpoint supplies a bounded in-memory stream positioned at zero.
-    public static PlanAnalysis Parse(MemoryStream input, CancellationToken cancellationToken = default)
+    public static PlanAnalysis Parse(MemoryStream input, CancellationToken cancellationToken = default) =>
+        Parse(input, cancellationToken, null);
+
+    // The optional observer consumes text in-process. StatementText is never added to the response model.
+    internal static PlanAnalysis Parse(MemoryStream input, CancellationToken cancellationToken,
+        Action<PlanStatement, string?, bool>? observeStatement)
     {
         if (input.Length > MaxBytes) throw new PlanFormatException("파일 크기 제한을 초과했습니다.");
         if (input.Length == 0) throw new PlanFormatException("빈 파일입니다.");
@@ -64,7 +69,7 @@ public static class ShowplanParser
             if (!blocks.Any())
                 throw new PlanFormatException("Showplan의 Batch/Statements 구조를 확인하세요.");
             foreach (var block in blocks)
-                ReadBlock(block, batchAnalysis, statements, cancellationToken);
+                ReadBlock(block, batchAnalysis, statements, cancellationToken, observeStatement, topLevel: true);
         }
         if (batches.Count == 0)
             throw new PlanFormatException("Showplan의 BatchSequence/Batch 구조를 확인하세요.");
@@ -79,7 +84,8 @@ public static class ShowplanParser
              "Missing Index 영향은 컴파일 시 추정치입니다. 파일만으로는 기존 인덱스 중복, 쓰기 비용과 전체 워크로드 영향을 판단할 수 없습니다."]) { Batches = batches };
     }
 
-    private static void ReadBlock(XElement block, PlanBatch batch, List<PlanStatement> statements, CancellationToken token)
+    private static void ReadBlock(XElement block, PlanBatch batch, List<PlanStatement> statements, CancellationToken token,
+        Action<PlanStatement, string?, bool>? observeStatement, bool topLevel)
     {
         foreach (var item in block.Elements())
         {
@@ -88,9 +94,10 @@ public static class ShowplanParser
                 ("StmtSimple" or "StmtCond" or "StmtCursor" or "StmtReceive" or "StmtUseDb")) continue;
 
             var index = batch.StatementKeys.Count + 1;
+            var text = (string?)item.Attribute("StatementText");
             var statement = new PlanStatement(statements.Count + 1, batch.BatchIndex, Integer(item, "StatementId"),
                 item.Name.LocalName, (string?)item.Attribute("StatementType"),
-                !string.IsNullOrEmpty((string?)item.Attribute("StatementText")), Number(item, "StatementSubTreeCost"))
+                !string.IsNullOrEmpty(text), Number(item, "StatementSubTreeCost"))
             {
                 StatementKey = $"b{batch.BatchIndex}/s{index}",
                 StatementIndex = index,
@@ -98,12 +105,13 @@ public static class ShowplanParser
             };
             statements.Add(statement);
             batch.StatementKeys.Add(statement.StatementKey);
-            ReadStatementContents(item, statement, batch, statements, token);
+            observeStatement?.Invoke(statement, text, topLevel);
+            ReadStatementContents(item, statement, batch, statements, token, observeStatement);
         }
     }
 
     private static void ReadStatementContents(XElement parent, PlanStatement statement, PlanBatch batch,
-        List<PlanStatement> statements, CancellationToken token)
+        List<PlanStatement> statements, CancellationToken token, Action<PlanStatement, string?, bool>? observeStatement)
     {
         foreach (var child in parent.Elements())
         {
@@ -114,7 +122,7 @@ public static class ShowplanParser
                     ReadQueryPlan(child, statement, token);
                     break;
                 case ("Then" or "Else" or "UDF" or "StoredProc", "Statements"):
-                    ReadBlock(child, batch, statements, token);
+                    ReadBlock(child, batch, statements, token, observeStatement, topLevel: false);
                     break;
                 case ("StmtCond", "Condition" or "Then" or "Else"):
                 case ("StmtCursor", "CursorPlan"):
@@ -122,7 +130,7 @@ public static class ShowplanParser
                 case ("CursorPlan" or "ReceivePlan", "Operation"):
                 case ("StmtSimple", "UDF" or "StoredProc"):
                 case ("Condition" or "Operation", "UDF"):
-                    ReadStatementContents(child, statement, batch, statements, token);
+                    ReadStatementContents(child, statement, batch, statements, token, observeStatement);
                     break;
             }
         }

@@ -24,6 +24,17 @@ export interface Finding extends SqlRange {
   requiresExecutionPlan: boolean;
   verification: string;
   improvement?: ImprovementSuggestion | null;
+  statementKey?: string | null;
+}
+
+export interface SqlStatementSpan extends SqlRange {
+  statementKey: string;
+  batchIndex: number;
+  statementIndex: number;
+  kind: string;
+  isNested: boolean;
+  startOffset: number;
+  endOffset: number;
 }
 
 export interface AnalysisResult {
@@ -31,4 +42,5 @@ export interface AnalysisResult {
   findings: Finding[];
   parseErrors: { message: string; line: number; column: number }[];
   disclaimer: string;
+  statements?: SqlStatementSpan[];
 }

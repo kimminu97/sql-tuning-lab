@@ -1,6 +1,6 @@
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { PlanOperator, QueryPlan } from '../api/executionPlanApi';
-import { missing, OperatorDetails, operatorName } from './ExecutionPlanTree';
+import { missing, OperatorDetails, operatorName, type OperatorReview } from './ExecutionPlanTree';
 import { layoutPlanGraph, nodeHeight, nodeWidth, preparePlanGraph, type GraphLayout } from './executionPlanGraphLayout';
 
 const maxGraphNodes = 500;
@@ -48,7 +48,7 @@ const GraphScene = memo(function GraphScene({ layout, selected, focus }: { layou
   );
 });
 
-function GraphViewport({ layout }: { layout: GraphLayout }) {
+function GraphViewport({ layout, review }: { layout: GraphLayout; review?: OperatorReview }) {
   const viewport = useRef<HTMLDivElement>(null);
   const hintId = useId();
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
@@ -171,13 +171,15 @@ function GraphViewport({ layout }: { layout: GraphLayout }) {
       <section className="plan-selected" aria-label="선택 연산자">
         <h4>{operatorName(op)} · NodeId {op.nodeId ?? missing}</h4>
         {op.reviewCardinality && <p>행 수 차이 검토</p>}
-        <OperatorDetails key={selected.key} op={op} />
+        <OperatorDetails key={selected.key} op={op} review={review} />
       </section>
     </section>
   );
 }
 
-export function ExecutionPlanGraph({ plan, operators }: { plan: QueryPlan; operators: ReadonlyMap<string, PlanOperator> }) {
+export function ExecutionPlanGraph({ plan, operators, review }: {
+  plan: QueryPlan; operators: ReadonlyMap<string, PlanOperator>; review?: OperatorReview;
+}) {
   const graph = useMemo(() => {
     if (plan.operatorKeys.length > maxGraphNodes) return { kind: 'limit' } as const;
     const data = preparePlanGraph(plan, operators);
@@ -188,5 +190,5 @@ export function ExecutionPlanGraph({ plan, operators }: { plan: QueryPlan; opera
     return <p role="status">그래프는 계획당 최대 {maxGraphNodes}개 연산자를 표시합니다. 이 계획은 목록 또는 계층 보기에서 탐색할 수 있습니다.</p>;
   if (graph.kind === 'invalid') return <p role="alert">그래프를 표시할 수 없습니다. {graph.reason}</p>;
   if (graph.layout.nodes.length === 0) return <p role="status">그래프에 표시할 연산자가 없습니다.</p>;
-  return <GraphViewport layout={graph.layout} />;
+  return <GraphViewport layout={graph.layout} review={review} />;
 }

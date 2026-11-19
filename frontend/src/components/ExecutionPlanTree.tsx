@@ -8,7 +8,9 @@ export function operatorName(op: PlanOperator) {
   return op.category === '기타' ? op.physicalOp ?? missing : op.category;
 }
 
-export function OperatorDetails({ op }: { op: PlanOperator }) {
+export type OperatorReview = { marked?: string; onMark: (operatorKey: string) => void };
+
+export function OperatorDetails({ op, review }: { op: PlanOperator; review?: OperatorReview }) {
   const [showWorkers, setShowWorkers] = useState(false);
   return (
     <>
@@ -27,6 +29,10 @@ export function OperatorDetails({ op }: { op: PlanOperator }) {
         {op.comparisonLimitation && <><dt>비교 보류 이유</dt><dd>{op.comparisonLimitation}</dd></>}
         {op.warningKinds && <><dt>연산자 XML 경고</dt><dd>{op.warningKinds.join(', ') || '없음'}</dd></>}
       </dl>
+      {review && op.operatorKey && <div className="plan-link-actions">
+        <button type="button" aria-pressed={review.marked === op.operatorKey}
+          onClick={() => review.onMark(op.operatorKey!)}>검토 연산자로 지정</button>
+      </div>}
       {!!op.workerCounters?.length && (
         <details onToggle={event => setShowWorkers(event.currentTarget.open)}>
           <summary>작업자별 카운터</summary>
@@ -46,7 +52,9 @@ export function OperatorDetails({ op }: { op: PlanOperator }) {
   );
 }
 
-export function ExecutionPlanTree({ plan, operators }: { plan: QueryPlan; operators: Map<string, PlanOperator> }) {
+export function ExecutionPlanTree({ plan, operators, review }: {
+  plan: QueryPlan; operators: Map<string, PlanOperator>; review?: OperatorReview;
+}) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState(plan.rootOperatorKeys[0]);
   const [limit, setLimit] = useState(treePageSize);
@@ -110,7 +118,7 @@ export function ExecutionPlanTree({ plan, operators }: { plan: QueryPlan; operat
         <p>{activeOp.parentOperatorKey ? `부모 NodeId ${operators.get(activeOp.parentOperatorKey)?.nodeId ?? missing}` : '루트 연산자'}
           {' · '}깊이 {activeOp.depth ?? 0} · 형제 순서 {activeOp.siblingOrder ?? 1}</p>
         {activeOp.reviewCardinality && <p>행 수 차이 검토</p>}
-        <OperatorDetails key={activeOp.operatorKey} op={activeOp} />
+        <OperatorDetails key={activeOp.operatorKey} op={activeOp} review={review} />
       </section>}
     </>
   );

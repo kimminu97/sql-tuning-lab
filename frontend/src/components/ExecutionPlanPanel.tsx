@@ -2,14 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyzePlan, type PlanResult, type PlanStatement } from '../api/executionPlanApi';
 import { ExecutionPlanGraph } from './ExecutionPlanGraph';
 import { ExecutionPlanTree, OperatorDetails, missing, operatorName } from './ExecutionPlanTree';
+import type { PlanUpload, ReviewedOperator } from '../useSqlPlanLinks';
 
 const runtimeLabels = { present: '런타임 카운터 포함', absent: '런타임 정보 없음', unknown: '계획 구분 불가' };
 const pageSize = 50;
 type ViewMode = 'list' | 'tree' | 'graph';
+type PlanNavigation = { planStatementKey: string };
+type ReviewProps = { reviewed?: ReviewedOperator; onReview?: (review: ReviewedOperator) => void };
 
-function StatementDetails({ statement, mode, setMode }: {
+function StatementDetails({ statement, mode, setMode, reviewed, onReview }: {
   statement: PlanStatement; mode: ViewMode; setMode: (mode: ViewMode) => void;
-}) {
+} & ReviewProps) {
   const [selectedPlan, setSelectedPlan] = useState(0);
   const [page, setPage] = useState(0);
   const plan = statement.queryPlans?.[selectedPlan];
@@ -24,6 +27,11 @@ function StatementDetails({ statement, mode, setMode }: {
   const showGraph = mode === 'graph' && !!plan;
   const showTree = mode === 'tree' && hasTree;
   const showList = !showTree && !showGraph;
+  const statementKey = statement.statementKey;
+  const review = onReview && statementKey && plan ? {
+    marked: reviewed?.planKey === plan.planKey ? reviewed.operatorKey : undefined,
+    onMark: (operatorKey: string) => onReview({ planStatementKey: statementKey, planKey: plan.planKey, operatorKey }),
+  } : undefined;
   const start = page * pageSize;
   return (
     <>
@@ -49,8 +57,9 @@ function StatementDetails({ statement, mode, setMode }: {
         <button type="button" aria-pressed={showGraph} onClick={() => setMode('graph')}>그래프 보기</button>
       </div>}
       {showList && operators.length === 0 && <p>선택한 범위에 표시할 연산자가 없습니다.</p>}
-      {showTree && plan && <ExecutionPlanTree key={plan.planKey} plan={plan} operators={operatorsByKey} />}
-      {showGraph && <ExecutionPlanGraph key={plan.planKey} plan={plan} operators={operatorsByKey} />}
+      {review && <p>검토 연산자는 사용자가 직접 지정합니다. 문장 연결은 진단과 연산자의 원인을 판단하지 않습니다.</p>}
+      {showTree && plan && <ExecutionPlanTree key={plan.planKey} plan={plan} operators={operatorsByKey} review={review} />}
+      {showGraph && <ExecutionPlanGraph key={plan.planKey} plan={plan} operators={operatorsByKey} review={review} />}
       {showList && operators.length > 0 && (
         <div className="plan-table-scroll" tabIndex={0} aria-label="연산자 표">
           <table>
@@ -64,7 +73,7 @@ function StatementDetails({ statement, mode, setMode }: {
                 <td>{op.actualExecutions ?? missing}</td><td>{op.estimatedTotalSubtreeCost ?? missing}</td>
                 <td><details>
                   <summary>{op.reviewCardinality ? '행 수 차이 검토' : '상세 보기'}</summary>
-                  <OperatorDetails op={op} />
+                  <OperatorDetails op={op} review={review} />
                 </details></td>
               </tr>
             ))}</tbody>
@@ -92,11 +101,19 @@ function StatementDetails({ statement, mode, setMode }: {
   );
 }
 
-function PlanSummary({ result }: { result: PlanResult }) {
+function PlanSummary({ result, navigation, reviewed, onReview }: { result: PlanResult; navigation?: PlanNavigation | null } & ReviewProps) {
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<ViewMode>('list');
   const statement = result.statements[selected];
   const info = result.planInformation;
+  useEffect(() => {
+    if (!navigation) return;
+    const index = result.statements.findIndex(item => item.statementKey === navigation.planStatementKey);
+    if (index >= 0) {
+      setSelected(index);
+      setMode('graph');
+    }
+  }, [navigation, result]);
   return (
     <div className="plan-result">
       <h3>계획 요약</h3>
@@ -109,7 +126,9 @@ function PlanSummary({ result }: { result: PlanResult }) {
             배치 {s.batch} · 문장 {s.id} · {s.statementType ?? s.elementType}
           </option>)}
         </select></label>
-        <StatementDetails key={statement.id} statement={statement} mode={mode} setMode={setMode} />
+        <StatementDetails key={statement.id} statement={statement} mode={mode} setMode={setMode}
+          reviewed={reviewed}
+          onReview={navigation && statement.statementKey === navigation.planStatementKey ? onReview : undefined} />
       </>}
       <h3>해석 범위</h3>
       <ul>{result.limitations.map(text => <li key={text}>{text}</li>)}</ul>
@@ -117,7 +136,9 @@ function PlanSummary({ result }: { result: PlanResult }) {
   );
 }
 
-export function ExecutionPlanPanel() {
+export function ExecutionPlanPanel({ onUpload, navigation, reviewed, onReview }: {
+  onUpload?: (value: PlanUpload | null) => void; navigation?: PlanNavigation | null;
+} & ReviewProps) {
   const [result, setResult] = useState<PlanResult | null>(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -129,12 +150,14 @@ export function ExecutionPlanPanel() {
     const controller = new AbortController();
     active.current = controller;
     setResult(null);
+    onUpload?.(null);
     setError('');
     setStatus(`${file.name} 파일을 분석하고 있습니다.`);
     try {
-      const plan = await analyzePlan(file, controller.signal);
+      const analyzed = await analyzePlan(file, controller.signal);
       if (!controller.signal.aborted) {
-        setResult(plan);
+        setResult(analyzed.result);
+        onUpload?.(analyzed);
         setStatus(`${file.name} 분석이 완료되었습니다.`);
       }
     } catch (cause) {
@@ -147,7 +170,7 @@ export function ExecutionPlanPanel() {
 
   return (
     <section className="panel plan-panel" aria-labelledby="plan-heading">
-      <header className="panel-header"><h2 id="plan-heading">실행계획 파일 분석</h2></header>
+      <header className="panel-header"><h2 id="plan-heading" tabIndex={-1}>실행계획 파일 분석</h2></header>
       <div className="analysis-body">
         <label htmlFor="plan-file">SQL Server 실행계획 (.sqlplan, 최대 10 MiB)</label>
         <input id="plan-file" type="file" accept=".sqlplan" onChange={event => {
@@ -157,7 +180,7 @@ export function ExecutionPlanPanel() {
         }} />
         <p role="status">{status}</p>
         {error && <p role="alert" className="error">{error}</p>}
-        {result && <PlanSummary result={result} />}
+        {result && <PlanSummary result={result} navigation={navigation} reviewed={reviewed} onReview={onReview} />}
       </div>
     </section>
   );

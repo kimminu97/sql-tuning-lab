@@ -33,6 +33,14 @@ npm.cmd run dev
 
 그래프는 QueryPlan당 최대 500개 연산자를 표시합니다. 이보다 큰 계획은 목록이나 계층 보기에서 탐색할 수 있습니다. 파일 바이트는 로컬 API가 메모리에서 분석합니다. [그래프 탐색과 측정 결과](docs/phase5/execution-plan-graph-design.md) · [계층 구조와 카운터 해석](docs/phase5/execution-plan-tree-design.md) · [입력 및 보안](docs/phase4/execution-plan-design.md)
 
+## SQL 진단과 실행계획 연결
+
+1. 편집기에 `SELECT * FROM dbo.LinkSample`을 입력하고 **SQL 분석**을 누릅니다. [문장 연결용 합성 실행계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/link-2022.sqlplan)을 엽니다.
+2. **SQL · 실행계획 문장 연결**과 SQL001 카드에서 **자동 확인된 일치**를 확인합니다. 자동 확인이 어려우면 SQL 문장과 실행계획 문장을 각각 선택하고 **사용자 지정 연결 저장**을 누릅니다.
+3. 진단 카드의 **관련 실행계획 열기**를 선택한 뒤 그래프에서 연산자 상세를 확인합니다. **검토 연산자로 지정**을 누르면 해당 연산자가 카드에 표시됩니다.
+
+자동 일치는 원문 텍스트의 대응을 확인합니다. 진단과 연산자의 원인 관계는 별도로 검토해야 합니다. SQL 편집, 재분석 또는 파일 교체 시 이전 연결이 해제됩니다. [문장 식별, 일치 기준과 원문 보호](docs/phase5/sql-plan-link-design.md)
+
 ## Windows에서 검증
 
 ```powershell

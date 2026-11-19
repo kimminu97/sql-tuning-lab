@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Finding, ImprovementSuggestion } from '../types/analysis';
 
-export function FindingCard({ finding, onSelect }: { finding: Finding; onSelect: () => void }) {
+export function FindingCard({ finding, onSelect, link }: { finding: Finding; onSelect: () => void; link?: ReactNode }) {
   return (
     <li className="finding">
       <button className="finding-link" type="button" onClick={onSelect}>
@@ -17,6 +17,7 @@ export function FindingCard({ finding, onSelect }: { finding: Finding; onSelect:
         <dd>{finding.verification}</dd>
       </dl>
       {finding.improvement && <ImprovementDetails improvement={finding.improvement} ruleId={finding.ruleId} />}
+      {link}
     </li>
   );
 }

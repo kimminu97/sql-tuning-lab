@@ -1,4 +1,5 @@
-import type { AnalysisResult, SqlRange } from '../types/analysis';
+import type { ReactNode } from 'react';
+import type { AnalysisResult, Finding, SqlRange } from '../types/analysis';
 import { FindingCard } from './FindingCard';
 
 export type AnalysisState =
@@ -6,7 +7,9 @@ export type AnalysisState =
   | { kind: 'error'; message: string }
   | { kind: 'result'; result: AnalysisResult };
 
-export function AnalysisPanel({ state, onSelect }: { state: AnalysisState; onSelect: (range: SqlRange) => void }) {
+export function AnalysisPanel({ state, onSelect, renderLink }: {
+  state: AnalysisState; onSelect: (range: SqlRange) => void; renderLink?: (finding: Finding) => ReactNode;
+}) {
   const result = state.kind === 'result' ? state.result : null;
   return (
     <section className="panel" aria-labelledby="analysis-heading" aria-busy={state.kind === 'loading'}>
@@ -35,7 +38,7 @@ export function AnalysisPanel({ state, onSelect }: { state: AnalysisState; onSel
         {result && result.findings.length > 0 && (
           <ul className="findings">{result.findings.map(finding => (
             <FindingCard key={`${finding.ruleId}-${finding.startLine}-${finding.startColumn}`}
-              finding={finding} onSelect={() => onSelect(finding)} />
+              finding={finding} onSelect={() => onSelect(finding)} link={renderLink?.(finding)} />
           ))}</ul>
         )}
         {result && <p className="disclaimer">{result.disclaimer}</p>}
