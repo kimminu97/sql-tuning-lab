@@ -5,6 +5,10 @@ import { downloadReport } from '../report/reportExport';
 import { conditionKeys, conditionLabels, emptyMeasurements, evaluateMeasurements, metricLabels, statuses,
   type ConditionStatus, type Measurements, type TimeUnit } from '../report/measurements';
 import type { ReportBlock } from '../report/reportSources';
+import { captureSnapshot } from '../project/analysisSnapshot';
+import { applicationVersion, restoreDraft, type LocalProject } from '../project/localProject';
+import { snapshotBlocks } from '../report/snapshotReport';
+import { LocalProjectControls } from './LocalProjectControls';
 
 function Text({ value }: { value: string }) {
   return <span className="report-text">{value}</span>;
@@ -50,19 +54,30 @@ function Field({ label, children, error }: {
   </div>;
 }
 
-export function TuningReportPanel({ analysis, plan, comparison, scope }: ReportSources & { scope: object }) {
-  const [title, setTitle] = useState('');
-  const [purpose, setPurpose] = useState('');
-  const [authoredAt] = useState(() => new Date().toISOString());
-  const [measurements, setMeasurements] = useState<Measurements>(emptyMeasurements);
+export function TuningReportPanel({ analysis, plan, comparison, scope, project = null, hasSessionWork = false, onOpen }: ReportSources & {
+  scope: object; project?: LocalProject | null; hasSessionWork?: boolean; onOpen?: (project: LocalProject) => void;
+}) {
+  const [initial] = useState(() => project ? restoreDraft(project) : { title: '', purpose: '', memo: '', measurements: emptyMeasurements });
+  const [title, setTitle] = useState(initial.title);
+  const [purpose, setPurpose] = useState(initial.purpose);
+  const [memo, setMemo] = useState(initial.memo);
+  const [authoredAt] = useState(() => project?.createdAt ?? new Date().toISOString());
+  const [measurements, setMeasurements] = useState<Measurements>(initial.measurements);
   const [linkedScope, setLinkedScope] = useState<object | null>(null);
   const [open, setOpen] = useState(false);
   const [reviewed, setReviewed] = useState<ReportDocument | null>(null);
-  const association = measurementLink(scope, linkedScope);
+  const association = project && !linkedScope ? 'reconnect' : measurementLink(scope, linkedScope);
   const observed = useMemo(() => evaluateMeasurements(measurements), [measurements]);
-  const report = useMemo(() => buildReport({ title, purpose, authoredAt }, { analysis, plan, comparison },
-    measurements, observed, association), [title, purpose, authoredAt, analysis, plan, comparison, measurements, observed, association]);
-  const hasSources = !!(analysis || plan || comparison);
+  const past = project?.content.snapshot ?? null;
+  const hasComparison = !!comparison && comparison.snapshot.mode !== 'pending';
+  const hasSources = !!(analysis || plan || hasComparison);
+  const needsSources = past ? !!((past.sql && !analysis) || (past.plan && !plan) || (past.comparison && !hasComparison)) : !hasSources;
+  const comparisonSnapshot = comparison?.snapshot ?? null;
+  const currentSnapshot = useMemo(() => captureSnapshot(analysis, plan, comparisonSnapshot, applicationVersion,
+    new Date().toISOString()), [analysis, plan, comparisonSnapshot]);
+  const report = useMemo(() => buildReport({ title, purpose, memo, authoredAt }, { analysis, plan, comparison,
+    archive: project ? { snapshot: past, needsSources } : undefined }, measurements, observed, association),
+  [title, purpose, memo, authoredAt, analysis, plan, comparison, project, past, needsSources, measurements, observed, association]);
   const ready = reviewed === report && !observed.invalid;
 
   function setField<K extends keyof Measurements>(key: K, value: Measurements[K]) {
@@ -76,7 +91,19 @@ export function TuningReportPanel({ analysis, plan, comparison, scope }: ReportS
         <div className="report-field-grid">
           <Field label="분석 사례 제목"><input value={title} onChange={e => setTitle(e.target.value)} maxLength={200} /></Field>
           <Field label="분석 목적 또는 메모"><textarea value={purpose} onChange={e => setPurpose(e.target.value)} maxLength={4000} rows={2} /></Field>
+          <Field label="별도 메모"><textarea value={memo} onChange={e => setMemo(e.target.value)} maxLength={4000} rows={2} /></Field>
         </div>
+        {onOpen && <LocalProjectControls project={project} draft={{ title, purpose, memo, measurements }} authoredAt={authoredAt}
+          snapshot={currentSnapshot ?? past} hasSessionWork={hasSessionWork} invalid={observed.invalid} onOpen={onOpen} />}
+        {project && <div className="project-history">
+          <p>{needsSources ? '원본 재연결 필요 · SQL을 다시 입력하고 실행계획 파일을 다시 선택하세요.'
+            : '현재 자료는 이 세션에서 새로 분석했습니다. 이전 기록은 별도로 표시됩니다.'}</p>
+          <details className="report-group">
+            <summary>이전 분석 스냅샷</summary>
+            {past ? snapshotBlocks(past, needsSources).map((block, index) => <PreviewBlock key={index} block={block} />)
+              : <p>자료 없음</p>}
+          </details>
+        </div>}
         <ul className="report-inventory" aria-label="분석 자료 포함 현황">
           <li>SQL 정적 분석 · <strong>{analysis ? '포함' : '자료 없음'}</strong></li>
           <li>실행계획 파일 · <strong>{plan ? '포함' : '자료 없음'}</strong></li>

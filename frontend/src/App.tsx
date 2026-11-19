@@ -9,12 +9,22 @@ import { useSqlPlanLinks, type PlanUpload } from './useSqlPlanLinks';
 import type { AnalysisResult, Finding } from './types/analysis';
 import { TuningReportPanel } from './components/TuningReportPanel';
 import type { ComparisonReport } from './report/reportSources';
+import type { LocalProject } from './project/localProject';
 
 const initialSql = 'SELECT *\nFROM dbo.Orders;';
 type OpenLink = { analysis: AnalysisResult; upload: PlanUpload; sqlStatementKey: string; planStatementKey: string };
 
 export default function App() {
-  const [sql, setSql] = useState(initialSql);
+  const [session, setSession] = useState<{ generation: number; project: LocalProject | null }>({ generation: 0, project: null });
+  const openProject = useCallback((project: LocalProject) => {
+    setSession(previous => ({ generation: previous.generation + 1, project }));
+  }, []);
+  return <Workspace key={session.generation} project={session.project} openProject={openProject} />;
+}
+
+function Workspace({ project, openProject }: { project: LocalProject | null; openProject: (project: LocalProject) => void }) {
+  const startingSql = project ? '' : initialSql;
+  const [sql, setSql] = useState(startingSql);
   const [state, setState] = useState<AnalysisState>({ kind: 'idle' });
   const [upload, setUpload] = useState<PlanUpload | null>(null);
   const [openLink, setOpenLink] = useState<OpenLink | null>(null);
@@ -106,7 +116,7 @@ export default function App() {
               {state.kind === 'loading' ? '분석 중…' : 'SQL 분석'}
             </button>
           </header>
-          <SqlEditor initialSql={initialSql} onChange={changeSql} editorRef={editor} />
+          <SqlEditor initialSql={startingSql} onChange={changeSql} editorRef={editor} />
         </section>
         <AnalysisPanel state={state} onSelect={range => editor.current?.highlight(range)} renderLink={renderLink} />
       </div>
@@ -119,7 +129,8 @@ export default function App() {
         reviewed={navigation ? session?.reviewed.get(navigation.sqlStatementKey) : undefined}
         onReview={navigation ? review => links.markOperator(navigation.sqlStatementKey, review) : undefined} />
       <PlanComparisonPanel onReport={setComparisonReport} onInputChange={changeComparisonInput} />
-      <TuningReportPanel analysis={analysis} plan={upload?.result ?? null} comparison={comparisonReport} scope={reportScope} />
+      <TuningReportPanel analysis={analysis} plan={upload?.result ?? null} comparison={comparisonReport} scope={reportScope}
+        project={project} hasSessionWork={sql !== startingSql || state.kind !== 'idle' || planInputs > 0} onOpen={openProject} />
     </main>
   );
 }

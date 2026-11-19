@@ -218,3 +218,11 @@ button:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
 @media (min-width: 640px) {
   .report-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.project-actions h3 { color: #f0f4f8; font-weight: 700; }
+.project-actions > :not(:first-child), .project-save > :not(:first-child), .project-replace .report-actions,
+.project-history > :not(:first-child) { margin-top: .55rem; }
+.project-save, .project-replace { border-top: 1px solid #405266; padding-top: .7rem; }
+.project-notes { list-style: disc; padding-inline-start: 1.2rem; }
+.project-notes:empty { display: none; }
+.project-history { min-width: 0; }

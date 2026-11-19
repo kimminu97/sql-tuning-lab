@@ -1,6 +1,7 @@
 
 import type { ReportDocument } from './reportDocument';
 import type { ReportBlock } from './reportSources';
+import { downloadBlob } from '../downloadBlob';
 
 // Encode Markdown delimiters and characters used in automatic URL recognition.
 const punctuation = /[!-/:-@[-\x60{-~]/g;
@@ -70,13 +71,5 @@ export function downloadReport(report: ReportDocument, format: 'md' | 'html') {
   const blob = new Blob([markdown ? toMarkdown(report) : toHtml(report)], {
     type: markdown ? 'text/markdown;charset=utf-8' : 'text/html;charset=utf-8',
   });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'sql-tuning-report.' + format;
-  document.body.append(link);
-  try { link.click(); } finally {
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  downloadBlob(blob, 'sql-tuning-report.' + format);
 }

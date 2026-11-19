@@ -2,14 +2,16 @@
 import type { PlanOperator, PlanResult, PlanStatement, QueryPlan } from '../api/executionPlanApi';
 import type { AnalysisResult } from '../types/analysis';
 import type { MatchRow } from '../components/operatorMatching';
-import { structuralTypes, type ComparisonRow, type operatorMetrics, type statementMetrics } from '../components/planComparisonMetrics';
+import type { ComparisonRow, operatorMetrics, statementMetrics } from '../components/planComparisonMetrics';
+import { compareCounts, countNames as counts, physicalTypes as allowedPhysical, snapshotRuntime, warningKinds as allowedWarnings,
+  type ComparisonSnapshot } from '../project/analysisSnapshot';
 
 export type ReportBlock =
   | { kind: 'text'; text: string }
   | { kind: 'table'; caption: string; headers: string[]; rows: string[][] }
   | { kind: 'list'; items: string[] };
 export type ReportSource = { facts: ReportBlock[]; review: string[] };
-export type ComparisonReport = ReportSource & { scope: object };
+export type ComparisonReport = ReportSource & { scope: object; snapshot: ComparisonSnapshot };
 export type OperatorPair = { before: PlanOperator; after: PlanOperator };
 
 export const textBlock = (text: string): ReportBlock => ({ kind: 'text', text });
@@ -18,20 +20,13 @@ export const tableBlock = (caption: string, headers: string[], rows: string[][])
 
 const missing = '미기록';
 export const noData = '자료 없음';
-const physicalTypes = new Set<string>([
-  ...structuralTypes, 'Table Spool', 'Index Spool', 'Row Count Spool', 'Parallelism', 'Compute Scalar',
-  'Filter', 'Stream Aggregate', 'Top', 'Constant Scan', 'Concatenation', 'Segment', 'Sequence Project', 'RID Lookup',
-]);
+const physicalTypes = new Set<string>(allowedPhysical);
 const logicalTypes = new Set<string>([
   ...physicalTypes, 'Inner Join', 'Left Outer Join', 'Right Outer Join', 'Full Outer Join',
   'Left Semi Join', 'Right Semi Join', 'Left Anti Semi Join', 'Right Anti Semi Join', 'Aggregate',
   'Distinct Sort', 'Lazy Spool', 'Eager Spool', 'Gather Streams', 'Repartition Streams', 'Distribute Streams',
 ]);
-const warningKinds = new Set([
-  'NoJoinPredicate', 'SpatialGuess', 'UnmatchedIndexes', 'FullUpdateForOnlineIndexBuild', 'SpillToTempDb',
-  'ColumnsWithNoStatistics', 'PlanAffectingConvert', 'MemoryGrantWarning', 'Wait', 'SortSpillDetails',
-  'HashSpillDetails', 'ExchangeSpillDetails', 'SpillOccurred', 'TempDbSpill',
-]);
+const warningKinds = new Set<string>(allowedWarnings);
 const runtimeLimits = new Set([
   '양쪽 런타임 정보 없음', '한쪽 런타임 정보 없음', '병렬·분산·교환 또는 단일 직렬 카운터 확인 불가',
   '실행 횟수가 각 1회인 경우에만 차이 표시', '단일 직렬 카운터 확인 불가',
@@ -57,12 +52,6 @@ function displayChange(change?: string) {
       ? change : '비교 보류';
   }
   return change === undefined ? '—' : safeNumber(change);
-}
-
-function counts(names: string[]) {
-  const tally = new Map<string, number>();
-  for (const name of names) tally.set(name, (tally.get(name) ?? 0) + 1);
-  return tally;
 }
 
 const ruleNotes = {
@@ -128,16 +117,13 @@ function statementName(statement?: PlanStatement) {
 export function reportWaitingForStatements(scope: object, before?: PlanStatement, after?: PlanStatement): ComparisonReport {
   return { scope, facts: [textBlock('튜닝 전 ' + statementName(before) + ' / 튜닝 후 ' + statementName(after)),
     textBlock('문장 대응 보류 · 전후 문장을 선택하면 비교를 표시합니다.')],
-    review: ['문장 대응과 실행 조건을 확인하세요.'] };
+    review: ['문장 대응과 실행 조건을 확인하세요.'],
+    snapshot: { mode: 'pending', operators: [], costs: { before: null, after: null },
+      matches: null, runtime: snapshotRuntime(undefined) } };
 }
 
 function countDiff(left: string[], right: string[]) {
-  const a = counts(left);
-  const b = counts(right);
-  return [...new Set([...a.keys(), ...b.keys()])].map(label => {
-    const before = a.get(label) ?? 0, after = b.get(label) ?? 0;
-    return [label, String(before), String(after), String(after - before)];
-  });
+  return compareCounts(left, right).map(({ name, before, after }) => [name, String(before), String(after), String(after - before)]);
 }
 
 const changeHeaders = ['항목', '튜닝 전', '튜닝 후', '차이 · 후−전'];
@@ -156,13 +142,21 @@ export function reportFromComparison(input: {
 }): ComparisonReport {
   const { scope, before, after, manual, beforePlan, afterPlan, metrics, indexChange, matches, confirmed,
     selected, operatorComparison, structure } = input;
-  const physicalRows = countDiff(before.operators.map(op => allowed(op.physicalOp, physicalTypes)),
+  const comparedPhysical = compareCounts(before.operators.map(op => allowed(op.physicalOp, physicalTypes)),
     after.operators.map(op => allowed(op.physicalOp, physicalTypes)));
+  const physicalRows = comparedPhysical.map(row => [row.name, String(row.before), String(row.after), String(row.after - row.before)]);
   const logicalRows = countDiff(before.operators.map(op => allowed(op.logicalOp, logicalTypes)),
     after.operators.map(op => allowed(op.logicalOp, logicalTypes)));
   const warningRows = countDiff(before.warnings.map(warning => allowed(warning.kind, warningKinds)),
     after.warnings.map(warning => allowed(warning.kind, warningKinds)));
   const matchCounts = counts(matches?.map(match => match.status) ?? []);
+  const snapshot: ComparisonSnapshot = {
+    mode: manual ? 'manual' : 'automatic', operators: comparedPhysical,
+    costs: { before: before.estimatedCost, after: after.estimatedCost },
+    matches: matches === null ? null : { candidates: matchCounts.get('candidate') ?? 0, uncertain: matchCounts.get('uncertain') ?? 0,
+      beforeOnly: matchCounts.get('before-only') ?? 0, afterOnly: matchCounts.get('after-only') ?? 0, confirmed: confirmed.length },
+    runtime: snapshotRuntime(operatorComparison?.basis),
+  };
   const facts: ReportBlock[] = [
     textBlock('튜닝 전 ' + statementName(before) + ' / 튜닝 후 ' + statementName(after)),
     textBlock(manual ? '사용자 지정 문장 비교' : '텍스트 자동 일치 · 양쪽에 유일한 정확 일치'),
@@ -209,5 +203,5 @@ export function reportFromComparison(input: {
   } else {
     facts.push(textBlock('선택 연산자 카운터 비교 · 자료 없음'));
   }
-  return { scope, facts, review };
+  return { scope, facts, review, snapshot };
 }

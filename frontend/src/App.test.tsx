@@ -5,6 +5,8 @@ import App from './App';
 import type { AnalysisResult } from './types/analysis';
 import type { PlanResult } from './api/executionPlanApi';
 import type { AutomaticLink } from './api/sqlPlanLinkApi';
+import { makeProject } from './project/localProject';
+import { emptyMeasurements } from './report/measurements';
 
 const { highlight } = vi.hoisted(() => ({ highlight: vi.fn() }));
 vi.mock('./components/SqlEditor', async () => {
@@ -422,4 +424,87 @@ test('removes stale SQL and plan data from the report while keeping measurements
   expect(preview.queryByText(/파일 분석됨/)).toBeNull();
   expect(preview.getByText(/연결 재확인 필요/)).toBeTruthy();
   expect(preview.getByRole('row', { name: '실행시간 (ms) 50 0 -50 감소 100%' })).toBeTruthy();
+});
+
+test('keeps restored summaries historical and cancels analysis from the replaced workspace', async () => {
+  const user = userEvent.setup();
+  const stamp = '2026-11-19T02:00:00.000Z';
+  const measurements = { ...emptyMeasurements, values: { ...emptyMeasurements.values, elapsed: { before: '50', after: '0' } } };
+  const incoming = makeProject({ title: '사례 B', purpose: '복원 목적', memo: '복원 메모', measurements },
+    { projectId: 'b6dd9987-b381-4aae-a601-46bcabbe860a', createdAt: stamp },
+    { applicationVersion: '0.1.0', capturedAt: stamp, sql: { diagnostics: [{ name: 'SQL002', count: 3 }] },
+      plan: null, comparison: null }, stamp);
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const requests = vi.fn().mockReturnValueOnce(pending).mockImplementationOnce(() => Response.json(clean));
+  vi.stubGlobal('fetch', requests);
+  render(<App />);
+  await clickAnalyze();
+  const signal = requests.mock.calls[0][1].signal as AbortSignal;
+  const bytes = new TextEncoder().encode(JSON.stringify(incoming));
+  const file = new File([bytes], 'b.sqltuning.json');
+  Object.defineProperty(file, 'arrayBuffer', { value: () => Promise.resolve(bytes.buffer) });
+  fireEvent.change(document.querySelector('input[aria-label="프로젝트 JSON 파일"]')!, { target: { files: [file] } });
+  await user.click((await screen.findByRole('region', { name: '프로젝트 교체 확인' })).querySelector('button')!);
+  expect(signal.aborted).toBe(true);
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'T-SQL 입력' }).value).toBe('');
+  await act(async () => { finish(Response.json({ ...clean, findings: [finding] })); });
+  expect(screen.queryByRole('button', { name: /SQL001/ })).toBeNull();
+  expect(requests).toHaveBeenCalledTimes(1);
+
+  const report = within(screen.getByRole('region', { name: '튜닝 보고서' }));
+  expect(report.getByLabelText<HTMLTextAreaElement>('별도 메모').value).toBe('복원 메모');
+  await user.click(report.getByRole('button', { name: '보고서 미리보기' }));
+  const preview = within(report.getByRole('region', { name: '보고서 미리보기' }));
+  expect(preview.getByText('저장된 프로젝트 기록 · 사용자 파일에서 복원한 참고용 요약')).toBeTruthy();
+  expect(preview.getByRole('row', { name: 'SQL002 3' })).toBeTruthy();
+  expect(preview.queryByRole('table', { name: 'SQL 진단' })).toBeNull();
+  expect(preview.getByRole('row', { name: '실행시간 (ms) 50 0 -50 감소 100%' })).toBeTruthy();
+  await user.type(screen.getByRole('textbox', { name: 'T-SQL 입력' }), 'SELECT 2');
+  await clickAnalyze();
+  expect(await preview.findByText(/현재 세션에서 분석됨/)).toBeTruthy();
+  expect(preview.getByRole('row', { name: 'SQL002 3' })).toBeTruthy();
+  await user.click(report.getByRole('button', { name: '현재 분석 자료와 연결 확인' }));
+  expect(preview.getByText(/연결 확인 · 사용자가/)).toBeTruthy();
+  await user.type(screen.getByRole('textbox', { name: 'T-SQL 입력' }), ' ');
+  expect(preview.getByText(/연결 재확인 필요/)).toBeTruthy();
+  expect(preview.getByRole('row', { name: 'SQL002 3' })).toBeTruthy();
+});
+
+test('aborts both plan analysis and comparison when switching projects', async () => {
+  let completePlan!: (response: Response) => void;
+  let completeComparison!: (response: Response) => void;
+  const oldPlan = new Promise<Response>(resolve => { completePlan = resolve; });
+  const oldComparison = new Promise<Response>(resolve => { completeComparison = resolve; });
+  let validationCount = 0;
+  const requests = vi.fn((url: string, _init: RequestInit) => url === '/api/execution-plan/compare'
+    ? oldComparison : ++validationCount <= 2 ? Promise.resolve(Response.json(planResponse)) : oldPlan);
+  vi.stubGlobal('fetch', requests);
+  render(<App />);
+  function choose(input: HTMLElement, name: string, text: string) {
+    const bytes = new TextEncoder().encode(text);
+    const file = new File([bytes], name);
+    Object.defineProperty(file, 'arrayBuffer', { value: () => Promise.resolve(bytes.buffer) });
+    fireEvent.change(input, { target: { files: [file] } });
+  }
+  choose(screen.getByLabelText(/튜닝 전 \.sqlplan/), 'before.sqlplan', '<');
+  choose(screen.getByLabelText(/튜닝 후 \.sqlplan/), 'after.sqlplan', '<');
+  await waitFor(() => expect(requests.mock.calls.some(([url]) => url === '/api/execution-plan/compare')).toBe(true));
+  uploadPlan('previous.sqlplan');
+  await waitFor(() => expect(validationCount).toBe(3));
+  const stamp = '2026-11-19T02:00:00.000Z';
+  const imported = makeProject({ title: '새 사례', purpose: '', memo: '', measurements: emptyMeasurements },
+    { projectId: 'b6dd9987-b381-4aae-a601-46bcabbe860a', createdAt: stamp }, null, stamp);
+  choose(document.querySelector('input[aria-label="프로젝트 JSON 파일"]')!, 'next.sqltuning.json', JSON.stringify(imported));
+  await userEvent.click(await screen.findByRole('button', { name: '프로젝트 교체' }));
+  expect(requests.mock.calls.find(([url]) => url === '/api/execution-plan/compare')?.[1].signal?.aborted).toBe(true);
+  expect(requests.mock.calls.at(-1)?.[1].signal?.aborted).toBe(true);
+  await act(async () => {
+    completePlan(Response.json(planResponse));
+    completeComparison(Response.json({ beforePlanSummary: planResponse, afterPlanSummary: planResponse,
+      statementMatches: [], comparisonLimitations: [] }));
+  });
+  expect(screen.queryByText(/previous.sqlplan/)).toBeNull();
+  expect(screen.queryByRole('combobox', { name: '튜닝 전 문장 선택' })).toBeNull();
+  expect(within(screen.getByRole('list', { name: '분석 자료 포함 현황' })).getAllByText('자료 없음')).toHaveLength(3);
 });

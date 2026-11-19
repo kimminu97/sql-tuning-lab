@@ -3,21 +3,25 @@ import type { PlanResult } from '../api/executionPlanApi';
 import type { AnalysisResult } from '../types/analysis';
 import { conditionKeys, conditionLabels, evaluateMeasurements, metricLabels, observation, rateLabel, statuses, type Measurements } from './measurements';
 import { noData, reportFromPlan, reportFromSql, tableBlock, textBlock, type ComparisonReport, type ReportBlock } from './reportSources';
+import { snapshotBlocks } from './snapshotReport';
+import type { AnalysisSnapshot } from '../project/analysisSnapshot';
 
 export type ReportSection = { title: string; blocks: ReportBlock[] };
 export type ReportDocument = { title: string; authoredAt: string; sections: ReportSection[] };
-export type DraftIdentity = { title: string; purpose: string; authoredAt: string };
-export type MeasurementLink = 'unlinked' | 'linked' | 'stale';
+export type DraftIdentity = { title: string; purpose: string; authoredAt: string; memo?: string };
+export type MeasurementLink = 'unlinked' | 'linked' | 'stale' | 'reconnect';
 export type ReportSources = {
   analysis: AnalysisResult | null;
   plan: PlanResult | null;
   comparison: ComparisonReport | null;
+  archive?: { snapshot: AnalysisSnapshot | null; needsSources: boolean };
 };
 
 export const linkLabels: Record<MeasurementLink, string> = {
   unlinked: '독립 기록 · 실측값과 현재 분석 자료의 연결을 확인하세요.',
   linked: '연결 확인 · 사용자가 현재 분석 자료와 이 측정 기록의 관계를 확인했습니다.',
   stale: '연결 재확인 필요 · 분석 자료 변경 전의 실측값을 별도 기록으로 보존했습니다.',
+  reconnect: '원본 재연결 필요 · 복원한 실측값은 별도 기록입니다. 재분석한 자료와의 연결을 직접 확인하세요.',
 };
 
 const blank = (value: string) => value.trim() || '미입력';
@@ -48,8 +52,9 @@ export function buildReport(draft: DraftIdentity, sources: ReportSources, measur
     title: draft.title.trim() || 'SQL 튜닝 분석 보고서', authoredAt: draft.authoredAt,
     sections: [
       { title: '분석 범위', blocks: [
-        textBlock(included.length ? included.join(' · ') : noData),
+        textBlock(included.length ? '현재 세션에서 분석됨 · ' + included.join(' · ') : noData),
         textBlock('분석 목적 및 메모\n' + blank(draft.purpose)),
+        ...(draft.memo?.trim() ? [textBlock('별도 메모\n' + draft.memo)] : []),
       ] },
       { title: '도구가 확인한 사실 · SQL 정적 분석', blocks: sql.facts },
       { title: '도구가 확인한 사실 · 실행계획 파일', blocks: plan.facts },
@@ -59,6 +64,11 @@ export function buildReport(draft: DraftIdentity, sources: ReportSources, measur
         ...(review.length ? [{ kind: 'list' as const, items: review }] : []),
         ...(!sql.guidance && !review.length ? [textBlock(noData)] : []),
       ] },
+      ...(sources.archive ? [{
+        title: '이전 분석 스냅샷 · 프로젝트에서 복원됨',
+        blocks: sources.archive.snapshot ? snapshotBlocks(sources.archive.snapshot, sources.archive.needsSources) :
+          [textBlock(noData), ...(sources.archive.needsSources ? [textBlock('원본 재연결 필요 · 현재 세션에서 새로 분석하세요.')] : [])],
+      }] : []),
       { title: '사용자가 입력한 실측 성능', blocks: [
         textBlock(observed.hasValues ? linkLabels[association] : noData),
         tableBlock('관측된 측정값 차이', ['지표', '튜닝 전', '튜닝 후', '차이 · 후−전', '변화 방향과 비율'], recorded),
