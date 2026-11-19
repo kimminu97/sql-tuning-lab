@@ -80,6 +80,22 @@ npm.cmd run test
 
 프런트엔드 빌드는 TypeScript 검사와 Vite 빌드를 수행합니다.
 
+### 자동 Chrome E2E
+
+루트에서 .NET 솔루션을 빌드한 뒤 프런트엔드 프로덕션 빌드와 E2E를 실행합니다. 테스트는 로컬 ASP.NET Core API와 Vite를 임의 포트에서 기동하고 종료합니다.
+
+```powershell
+dotnet build .\backend\SqlTuningLab.sln
+Set-Location .\frontend
+npm.cmd ci
+npm.cmd run build
+npm.cmd run test:e2e
+```
+
+설치된 Chrome의 표준 Windows 경로를 사용합니다. 경로가 다르면 SQL_TUNING_CHROME 환경변수에 실행 파일 경로를 지정합니다. 또는 npx playwright-core install chromium으로 테스트용 Chromium을 준비할 수 있습니다. 빌드 출력이나 SDK 경로가 따로 있으면 SQL_TUNING_E2E_API_DLL과 SQL_TUNING_DOTNET을 지정합니다.
+
+Microsoft 공개 Showplan 검증은 SQL_TUNING_E2E_PUBLIC_PLAN에 보고서에서 지정한 UTF-16 사본 경로를 설정할 때 실행합니다. [E2E 구성, 검증 결과와 공개 계획 재현](docs/phase7/end-to-end-validation-report.md)
+
 ## 분석 범위와 API
 
 - `POST /api/analyze`에 `{"sql":"SELECT * FROM dbo.Orders;","dialect":"tsql"}` 형식의 JSON을 보냅니다. 빈 입력과 미지원 방언은 400, UTF-16 코드 단위 기준 200,000자 초과는 413을 반환합니다. 문법 오류는 HTTP 200과 `parseSucceeded: false`, 오류 코드와 위치를 반환합니다. 문법 오류가 있는 입력의 발견 목록은 비어 있습니다.

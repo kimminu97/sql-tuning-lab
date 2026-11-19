@@ -1,0 +1,282 @@
+
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { request as requestHttp } from 'node:http';
+import { analyze, compare, endpoint, enterSql, finding, fixture, graph, holdResponse, payload, picker, planInput,
+  runSql, single, startStack, uploadPair, uploadPlan, withPage } from './support.mjs';
+import { checkReport, checkProject, checkProjectBoundaries, checkProjectRace } from './project-workflow.mjs';
+import { measureLargePlan, spatialCheck } from './scale.mjs';
+
+let stack;
+before(async () => { stack = await startStack(); });
+after(async () => {
+  if (!stack) return;
+  try {
+    // This suite sends synthetic source only. Neither transfer bodies nor parse errors may be logged with it.
+    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
+  } finally { await stack.stop(); }
+});
+const e2e = (name, scenario, viewport) => test(name, { timeout: 60_000 }, t => withPage(stack, (page, context) =>
+  scenario(page, context, t), viewport));
+const view = (page, name) => single(page).getByRole('button', { name: name + ' 보기', exact: true });
+const matching = page => compare(page).getByRole('region', { name: '연산자 대응' });
+
+e2e('01 SQL001–006, source ranges, conditional guidance and clipboard preservation', async page => {
+  const sql = [
+    'SELECT DISTINCT A.* FROM dbo.E2E_PRIVATE_TABLE AS A',
+    'WHERE YEAR(A.OrderDate) = 2026',
+    "AND (A.Status = 'A' OR A.Status = 'B' OR A.Status = 'C')",
+    "AND A.Label LIKE '%tail'",
+    'AND A.Id NOT IN (SELECT Id FROM dbo.SampleB);',
+  ].join('\n');
+  const response = await runSql(page, sql);
+  const result = await response.json();
+  assert.equal(result.parseSucceeded, true);
+  assert.deepEqual(result.findings.map(f => f.ruleId).sort(), ['SQL001','SQL002','SQL003','SQL004','SQL005','SQL006']);
+  const year = result.findings.find(f => f.ruleId === 'SQL002');
+  assert.deepEqual([year.startLine, year.startColumn], [2, 7]);
+  await page.getByText('검토 항목 6개', { exact: true }).waitFor();
+  for (const id of ['SQL001','SQL002','SQL003','SQL004','SQL005','SQL006']) await finding(page, id).waitFor();
+  await finding(page,'SQL002').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.monaco-editor .selected-text').first().waitFor();
+  const card = page.locator('.finding').filter({ has: finding(page,'SQL002') });
+  await card.getByRole('heading', { name: /검증 전 예시/ }).waitFor();
+  await card.getByText('적용 조건과 검증 체크리스트').click();
+  await card.getByText(/datetime2.*스키마/).waitFor();
+  const expected = "(A.OrderDate >= '20260101' AND A.OrderDate < '20270101')";
+  await card.getByRole('button', { name: '후보 SQL 복사' }).focus();
+  await page.keyboard.press('Space');
+  await card.getByText('후보 SQL을 복사했습니다.').waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+  const request = page.waitForRequest(req => new URL(req.url()).pathname === '/api/analyze');
+  const rerun = page.waitForResponse(endpoint('/api/analyze'));
+  await analyze(page);
+  assert.equal((await request).postDataJSON().sql, sql);
+  await rerun;
+  const syntax = await runSql(page, 'SELECT FROM');
+  assert.equal((await syntax.json()).parseSucceeded, false);
+  await page.getByRole('heading', { name: 'SQL 구문 오류' }).waitFor();
+});
+
+e2e('02 SQL empty/long input, rapid activation, delayed real response and error UI', async page => {
+  await enterSql(page, ' ');
+  assert.equal(await page.getByRole('button', { name: 'SQL 분석', exact: true }).isDisabled(), true);
+  const long = await page.request.post(new URL('/api/analyze',page.url()).href,
+    { data: { sql: 'SELECT 1; --' + 'x'.repeat(200_000), dialect: 'tsql' } });
+  assert.equal(long.status(), 413);
+  assert.match((await long.json()).message,/200,000/);
+  const delayed = await holdResponse(page, '/api/analyze');
+  try {
+    await enterSql(page, 'SELECT * FROM dbo.E2E_PRIVATE_OLD');
+    let count = 0;
+    const record = req => { if (endpointPath(req, '/api/analyze')) count++; };
+    page.on('request', record);
+    await page.getByRole('button', { name: 'SQL 분석', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await delayed.ready, 200);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.getByRole('button', { name: '분석 중…' }).isDisabled(), true);
+    assert.equal(count, 1);
+    const second = await runSql(page, 'SELECT DISTINCT Value FROM dbo.NewSample');
+    assert.equal(second.status(), 200);
+    await finding(page,'SQL006').waitFor();
+    await delayed.finish();
+    assert.equal(await finding(page,'SQL001').count(), 0);
+    page.off('request', record);
+  } finally { delayed.release(); }
+
+  // This isolated failure presentation probe replaces only the HTTP status.
+  await page.route('**/api/analyze', route => route.fulfill({ status: 503, json: { message: '합성 서비스 오류' } }), { times: 1 });
+  assert.equal((await runSql(page, 'SELECT 1')).status(), 503);
+  await page.getByRole('alert').filter({ hasText: '합성 서비스 오류' }).waitFor();
+});
+
+function endpointPath(request, path) { return new URL(request.url()).pathname === path && request.method() === 'POST'; }
+
+e2e('03 one plan, QueryPlan-scoped identities, runtime zero/missing, keyboard graphs', async page => {
+  const panel = single(page);
+  const result = await uploadPlan(page, 'tree-2022.sqlplan');
+  assert.equal(result.statements.length, 3);
+  const first = result.statements[0];
+  const firstRoot = first.queryPlans[0].rootOperatorKeys[0];
+  const secondRoot = first.queryPlans[1].rootOperatorKeys[0];
+  assert.notEqual(firstRoot, secondRoot);
+  const roots = [firstRoot, secondRoot].map(key => first.operators.find(op => op.operatorKey === key).nodeId);
+  assert.deepEqual(roots, [0, 0]);
+  await panel.getByRole('cell', { name:'Hash Match', exact:true }).waitFor();
+  await panel.getByRole('heading', { name:'연산자 (8)', exact:true }).waitFor();
+  await view(page,'계층').click();
+  const tree = panel.getByRole('list', { name:'연산자 계층' });
+  await tree.getByRole('button', { name:/Hash Match.*NodeId 0/ }).first().waitFor();
+  await view(page,'계층').focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await view(page,'그래프').evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press('Enter');
+  const plane = graph(panel);
+  const root = plane.getByRole('button', { name:/Hash Match.*NodeId 0/ });
+  await root.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Space');
+  await panel.getByRole('region',{name:'선택 연산자'}).getByRole('heading',{name:/Merge Join/}).waitFor();
+  await panel.getByRole('combobox',{name:'QueryPlan 선택'}).selectOption('1');
+  await plane.getByRole('button',{name:/Index Scan.*NodeId 0/}).waitFor();
+  assert.equal(await plane.getByRole('button',{name:/Hash Match/}).count(),0);
+  await panel.getByRole('combobox',{name:'문장 선택'}).selectOption('1');
+  await panel.getByText('선택한 범위에 표시할 연산자가 없습니다.').waitFor();
+
+  const runtime = await uploadPlan(page,'runtime-2022.sqlplan');
+  assert.doesNotMatch(JSON.stringify(runtime), /synthetic_private_value|@synthetic_secret|"statementText"\s*:|ParameterCompiledValue/i);
+  assert.equal(runtime.statements[0].hasStatementText, true);
+  assert.equal(runtime.statements[1].operators[0].actualRows,null);
+  assert.equal(runtime.statements[1].operators[2].actualRows,'0');
+  await panel.getByRole('combobox',{name:'문장 선택'}).selectOption('1');
+  await view(page,'그래프').click();
+  await graph(panel).getByRole('button',{name:/Nested Loops.*실제 미기록/}).waitFor();
+  await graph(panel).getByRole('button',{name:/Clustered Index Seek.*실제 0/}).waitFor();
+  await panel.getByText('노드 0 · NoJoinPredicate').waitFor();
+  await uploadPlan(page,'estimated-2012.sqlplan');
+  await panel.getByText('런타임 정보 없음 · 문장 1개 · 연산자 1개').waitFor();
+  assert.equal(await graph(panel).count(),0);
+});
+
+e2e('04 exact SQL links, duplicates, manual attach/detach and delayed link invalidation', async page => {
+  const sql = 'SELECT * FROM dbo.LinkSample';
+  await runSql(page, sql);
+  await uploadPlan(page,'link-2022.sqlplan');
+  const links = page.getByRole('region',{name:'SQL · 실행계획 문장 연결'});
+  await links.getByRole('status').getByText('자동 확인된 일치').waitFor();
+  assert.match(await links.getByRole('status').innerText(), /문장 2/);
+  const card = page.locator('.finding').filter({has:finding(page,'SQL001')});
+  await card.getByRole('button',{name:'관련 실행계획 열기'}).focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'plan-heading');
+  await graph(single(page)).getByRole('button',{name:/Table Scan.*NodeId 0/}).waitFor();
+  await runSql(page, sql + '\nGO\n' + sql);
+  await links.getByRole('status').getByText('연결 불확실',{exact:true}).waitFor();
+  await links.getByText(/같은 문장/).waitFor();
+  await links.getByRole('combobox',{name:'연결할 실행계획 문장'}).selectOption('b1/s1');
+  await links.getByRole('button',{name:'사용자 지정 연결 저장'}).click();
+  await links.getByRole('status').getByText('사용자 지정 연결').waitFor();
+  await links.getByRole('button',{name:'수동 연결 해제'}).click();
+  await links.getByRole('status').getByText('연결 불확실',{exact:true}).waitFor();
+  const held = await holdResponse(page,'/api/sql-plan-links');
+  try {
+    await runSql(page, sql + '\n');
+    assert.equal(await held.ready,200);
+    await uploadPlan(page,'estimated-2012.sqlplan');
+    await links.getByText(/비교할 문장 텍스트가 없습니다/).waitFor();
+    await held.finish();
+    assert.equal(await card.getByRole('button',{name:'관련 실행계획 열기'}).count(),0);
+  } finally { held.release(); }
+});
+
+e2e('05 before/after comparison, guarded counters, scoped correspondence and replacement', async page => {
+  const panel = compare(page);
+  await uploadPair(page,fixture('comparison-before.sqlplan'),fixture('comparison-after.sqlplan'));
+  await panel.getByText(/양쪽에 유일한 정확 일치/).waitFor();
+  const metrics = panel.getByRole('table',{name:'문장 비교 요약'});
+  await metrics.getByRole('row',{name:/StatementId 44 80/}).waitFor();
+  await metrics.getByRole('row',{name:/문장 추정 비용 0.55 0.24 -0.31/}).waitFor();
+  await panel.getByRole('table',{name:'연산자 유형별 변화'}).getByRole('row',{name:'Table Scan 1 0 -1'}).waitFor();
+  await panel.getByRole('button',{name:'튜닝 전 그래프 열기'}).click();
+  await panel.getByRole('button',{name:'튜닝 후 그래프 열기'}).click();
+  const left = panel.getByRole('region',{name:'튜닝 전 계획 탐색'});
+  const right = panel.getByRole('region',{name:'튜닝 후 계획 탐색'});
+  await graph(left).getByRole('button',{name:/Table Scan.*NodeId 7/}).click();
+  await graph(right).getByRole('button',{name:/Index Seek.*NodeId 0/}).click();
+  await panel.getByRole('row',{name:/실제 읽은 행 합계 100 22 비교 보류/}).waitFor();
+  await panel.getByRole('combobox',{name:'튜닝 전 문장 선택'}).selectOption('b2/s1');
+  await panel.getByText(/전 파일에 문장 텍스트가 없습니다/).waitFor();
+  assert.equal(await metrics.count(),0);
+  await panel.getByRole('combobox',{name:'튜닝 후 문장 선택'}).selectOption('b1/s1');
+  await panel.getByText('사용자 지정 문장 비교').waitFor();
+
+  await picker(page,'후').setInputFiles(payload('bad.sqlplan','<broken'));
+  await panel.getByRole('alert').waitFor();
+  await uploadPair(page,fixture('matching-before.sqlplan'),fixture('matching-after.sqlplan'));
+  const match = matching(page);
+  await match.getByText(/구조적 대응 후보 1건 · 대응 불확실 4건/).waitFor();
+  await match.getByRole('button',{name:'후보 노드 선택'}).click();
+  const confirm = match.getByRole('button',{name:'선택한 두 노드 대응 확인'});
+  await confirm.click();
+  const confirmed = match.getByRole('list',{name:'사용자 확인 대응'});
+  await confirmed.getByText(/NodeId 3.*NodeId 7/).waitFor();
+  await confirmed.getByRole('button',{name:'대응 해제'}).click();
+  assert.equal(await confirmed.count(),0);
+  await confirm.click();
+  await panel.getByRole('combobox',{name:'튜닝 전 문장 선택'}).selectOption('b1/s2');
+  assert.equal(await confirmed.count(),0);
+  await panel.getByRole('combobox',{name:'튜닝 전 문장 선택'}).selectOption('b1/s1');
+  await match.getByRole('button',{name:'후보 노드 선택'}).click();
+  await confirm.click();
+  await confirmed.waitFor();
+  await picker(page,'후').setInputFiles(payload('one-side-invalid.sqlplan','<broken'));
+  await panel.getByRole('alert').waitFor();
+  assert.equal(await confirmed.count(),0);
+});
+
+e2e('06 invalid XML, 10 MiB limit, DTD/XXE and in-flight compare replacement', async page => {
+  const caps = [
+    ['empty.sqlplan','',/빈 파일/],
+    ['malformed.sqlplan','<broken',/XML 문법/],
+    ['namespace.sqlplan','<ShowPlanXML xmlns="urn:wrong"/>',/네임스페이스/],
+    ['huge.sqlplan',Buffer.alloc(10*1024*1024+1,32),/10 MiB/],
+    ['doctype.sqlplan',`<!DOCTYPE ShowPlanXML [<!ENTITY test SYSTEM "http://127.0.0.1:1/e2e-xml-probe">]><ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan">&test;</ShowPlanXML>`,/DTD/],
+  ];
+  for (const [name,input,message] of caps) {
+    await planInput(page).setInputFiles(payload(name,input));
+    await single(page).getByRole('alert').filter({hasText:message}).waitFor();
+    assert.equal(await single(page).getByRole('heading',{name:'계획 요약'}).count(),0);
+  }
+  // Ask Kestrel to reject a declared oversized body before transmitting it.
+  const status = await new Promise((resolve,reject) => {
+    const request = requestHttp(new URL('/api/execution-plan/analyze',stack.api), { method:'POST', headers:{
+      'Content-Type':'application/xml', 'Content-Length':caps[3][1].length, Expect:'100-continue', Connection:'close',
+    } });
+    request.once('error',reject);
+    request.setTimeout(8000,()=>request.destroy(new Error('oversized upload did not return a response')));
+    request.once('continue',()=>request.destroy(new Error('oversized upload was accepted for transfer')));
+    request.once('response',response=>{
+      response.resume();
+      response.once('end',()=>{resolve(response.statusCode);request.destroy();});
+    });
+    request.flushHeaders();
+  });
+  assert.equal(status,413);
+  const held = await holdResponse(page,'/api/execution-plan/compare');
+  try {
+    await picker(page,'전').setInputFiles(fixture('comparison-before.sqlplan'));
+    await compare(page).getByText(/comparison-before.sqlplan · 유효한/).waitFor();
+    await picker(page,'후').setInputFiles(fixture('comparison-after.sqlplan'));
+    assert.equal(await held.ready,200);
+    await picker(page,'후').setInputFiles(payload('latest-invalid.sqlplan','<broken'));
+    await compare(page).getByRole('alert').waitFor();
+    await held.finish();
+    assert.equal(await compare(page).getByRole('table',{name:'문장 비교 요약'}).count(),0);
+  } finally { held.release(); }
+});
+
+e2e('07 real input, calculations and actual Markdown and offline HTML files', checkReport);
+e2e('08 full workflow, JSON download, independent context restore and re-export', (page, context, t) => checkProject(stack,page,t));
+e2e('09 valid UTF-8 byte boundaries, malformed projects, keyboard confirmation and preserved data', checkProjectBoundaries,
+  {width:360,height:850});
+e2e('10 old API responses cannot cross a project switch', checkProjectRace);
+e2e('11 responsive workflow at 360, 768 and 1440 px', spatialCheck);
+e2e('12 500-node graph/compare, 501-node limit, ambiguity and performance', measureLargePlan);
+
+test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
+  () => withPage(stack, async page => {
+    const received = page.waitForResponse(endpoint('/api/execution-plan/analyze'));
+    await planInput(page).setInputFiles(process.env.SQL_TUNING_E2E_PUBLIC_PLAN);
+    const response = await received;
+    assert.equal(response.status(),200);
+    const data = await response.json();
+    assert.equal(data.statements.length,1);
+    const operators = data.statements[0].operators;
+    assert.equal(operators.length,27);
+    assert.equal(operators.reduce((total,op)=>total+op.counterCount,0),17);
+    assert.deepEqual([operators[0].nodeId,operators[0].physicalOp,operators[0].actualRows], [0,'Hash Match','290']);
+    await single(page).getByText(/문장 1개 · 연산자 27개/).waitFor();
+  }));
