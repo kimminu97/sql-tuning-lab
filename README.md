@@ -154,6 +154,7 @@ Microsoft 공개 Showplan 검증은 SQL_TUNING_E2E_PUBLIC_PLAN에 보고서에�
 - SQL001은 일반, 한정 및 중첩 쿼리의 와일드카드 투영을 찾습니다. `COUNT(*)`, 주석과 문자열, `EXISTS`가 직접 검사하는 쿼리의 와일드카드 투영은 제외합니다.
 - SQL002는 WHERE 검색 조건의 컬럼 함수·형변환을, SQL003은 LIKE 상수 패턴의 선행 와일드카드를 찾습니다.
 - SQL004는 NOT IN 서브쿼리의 NULL 의미론을, SQL005는 한 WHERE 그룹의 OR 피연산자 3개 이상을, SQL006은 SELECT DISTINCT의 중복 제거를 검토 대상으로 표시합니다. [SQL001~006 탐지 범위와 예외](docs/analysis-rules.md)
+- SQL007은 `JOIN ... ON CAST(A.Code AS int) = B.Id`처럼 JOIN 비교의 피연산자에 있는 직접 컬럼 변환을 표시합니다. SQL008은 같은 SELECT 쿼리 블록의 WHERE·JOIN ON에서 구조가 같은 컬럼 변환이 2회 이상 나올 때 첫 위치와 횟수를 표시합니다. [SQL007·SQL008 탐지 범위와 제한](docs/phase9/static-conversion-rules-design.md)
 - 진단 범위는 1부터 시작하는 행과 UTF-16 열로 표현하며 끝 좌표는 범위에서 제외합니다. `O.*`는 한정자를 포함해 선택합니다. 편집하면 기존 결과와 진행 중인 요청이 무효화됩니다.
 - ScriptDom `TSql160Parser`는 SQL Server 2022 수준의 구문을 사용하며 인용 식별자 초기값은 켜짐입니다. 해당 문법에 없는 최신 구문과 `GO`를 제외한 SQLCMD 클라이언트 명령은 지원 범위 밖입니다. 문자열 내 동적 SQL과 DB 객체의 유효성은 분석하지 않습니다.
 - 분석은 로컬에서 이루어집니다. DB 연결, SQL 실행·재작성, 외부 AI 호출, 사용자 SQL 로깅 및 실제 성능 측정 기능은 제공하지 않습니다.
@@ -161,6 +162,15 @@ Microsoft 공개 Showplan 검증은 SQL_TUNING_E2E_PUBLIC_PLAN에 보고서에�
 ## 개선 후보와 검증 가이드
 
 분석 결과 카드에서 **적용 조건과 검증 체크리스트**를 펼쳐 스키마·NULL·반환 결과 관련 조건을 확인할 수 있습니다. 일부 단순 YEAR 비교와 동일 컬럼 OR 그룹에는 **검증 전 예시**가 표시됩니다. **후보 SQL 복사**는 조건식 조각을 클립보드에 복사하며 Monaco의 SQL은 그대로 유지됩니다. [지원 범위와 검증 방법](docs/phase4/suggestion-design.md)
+
+SQL007·SQL008을 시험하려면 아래 예제를 편집기에 붙여넣고 **SQL 분석**을 누릅니다. SQL007은 JOIN의 `CAST`를, SQL008은 같은 변환식 3회를 표시합니다. 카드를 선택하면 대표 변환식이 강조됩니다. 적용 조건과 검증 체크리스트에서 자료형, Collation, NULL 및 변환 실패의 영향을 확인할 수 있습니다. 두 규칙은 검토 가이드만 제공합니다. 실행계획을 연결하면 같은 문장으로 이동할 수 있습니다. [형변환 검토와 SSMS 실측 절차](docs/phase9/static-conversion-rules-design.md#실행계획과-ssms-실측-검토)
+
+```sql
+SELECT A.Id
+FROM dbo.SampleA AS A
+JOIN dbo.SampleB AS B ON CAST(A.Code AS int) = B.Id
+WHERE CAST(A.Code AS int) > 10 AND CAST(A.Code AS int) < 50;
+```
 
 ## 개발 환경과 주요 버전
 

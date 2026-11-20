@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { statisticsLimits, statisticsWorkflow } from './statistics-workflow.mjs';
 import { checkCorrelation, checkCorrelationRace } from './correlation-workflow.mjs';
+import { conversionScale, conversionWorkflow } from './conversion-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -280,6 +281,10 @@ e2e('15 SSMS malformed files, invalidation, resource bounds and 360 px layout', 
 e2e('16 Showplan and SSMS links, conflicting observations, report downloads and V2 restore', (page, context, t) =>
   checkCorrelation(stack, page, t));
 e2e('17 independent sources, late plan response and QueryPlan invalidation at 360 px', checkCorrelationRace, { width: 360, height: 850 });
+e2e('18 SQL007/008 ranges, shared diagnostics, plan links, exports and snapshot restore', (page, context, t) =>
+  conversionWorkflow(stack, page, t));
+e2e('19 conversion scale, responsive keyboard range and outdated API results', (page, context, t) => conversionScale(page, t),
+  { width: 360, height: 850 });
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

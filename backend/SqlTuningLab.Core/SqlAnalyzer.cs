@@ -35,7 +35,7 @@ public static class SqlAnalyzer
         AnalysisRule[] rules =
         [
             new SelectStarRule(), new ColumnFunctionRule(), new LeadingWildcardLikeRule(),
-            new NotInSubqueryRule(), new MultipleOrRule(), new SelectDistinctRule()
+            new NotInSubqueryRule(), new MultipleOrRule(), new SelectDistinctRule(), new ConditionConversionRule()
         ];
         foreach (var rule in rules)
             fragment.Accept(rule);

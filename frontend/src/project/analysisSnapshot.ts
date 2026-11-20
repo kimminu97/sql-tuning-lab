@@ -3,7 +3,7 @@ import type { PlanResult } from '../api/executionPlanApi';
 import type { AnalysisResult } from '../types/analysis';
 import { structuralTypes } from '../components/planComparisonMetrics';
 
-export const ruleIds = ['SQL001', 'SQL002', 'SQL003', 'SQL004', 'SQL005', 'SQL006'] as const;
+export const ruleIds = ['SQL001', 'SQL002', 'SQL003', 'SQL004', 'SQL005', 'SQL006', 'SQL007', 'SQL008'] as const;
 export const physicalTypes = [
   ...structuralTypes, 'Table Spool', 'Index Spool', 'Row Count Spool', 'Parallelism', 'Compute Scalar',
   'Filter', 'Stream Aggregate', 'Top', 'Constant Scan', 'Concatenation', 'Segment', 'Sequence Project', 'RID Lookup',

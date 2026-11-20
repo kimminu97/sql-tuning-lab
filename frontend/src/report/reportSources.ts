@@ -61,6 +61,8 @@ const ruleNotes = {
   SQL004: ['NOT IN 서브쿼리 발견', '외부 값과 서브쿼리의 NULL 허용 여부 확인', 'NULL 또는 빈 서브쿼리에서 다른 결과 가능', 'NULL·빈 결과·일치와 불일치 사례 대조'],
   SQL005: ['다수 OR 조건 발견', '컬럼 바인딩, 비교 형식과 콜레이션 확인', '그룹·형변환·NULL 처리 변경 가능', '조건 그룹과 경계 사례의 반환 행 대조'],
   SQL006: ['DISTINCT 발견', '중복 제거 요구사항과 유일성 제약 확인', '중복 및 집계·페이지 결과 변경 가능', '키별 중복과 계획의 중복 제거 연산 대조'],
+  SQL007: ['JOIN ON 비교의 컬럼 명시적 형변환 발견', '양쪽 컬럼 자료형·Collation·인덱스 확인', 'NULL이나 변환 오류로 JOIN 결과 변경 가능', 'Predicate·Seek Predicate와 CPU·경과시간·논리적 읽기 대조'],
+  SQL008: ['같은 쿼리 블록의 조건식에서 반복된 컬럼 형변환 그룹', '입력 형식과 변환 함수·자료형·style 대조', '식의 재구성에 따른 변환 오류·NULL·결과 변경 가능', '경계값과 실제 실행계획 및 실측값 대조'],
 } as const;
 
 export function reportFromSql(analysis: AnalysisResult | null): ReportSource & { guidance?: ReportBlock } {
@@ -80,7 +82,7 @@ export function reportFromSql(analysis: AnalysisResult | null): ReportSource & {
   }
   return {
     facts: facts.length ? [tableBlock('SQL 진단', ['규칙', '기록된 진단', '건수', '도구 실측'], facts)]
-      : [textBlock('정적 분석 완료 · SQL001~006 진단 없음')],
+      : [textBlock('정적 분석 완료 · SQL001~008 진단 없음')],
     review: [],
     ...(recommendations.length ? { guidance: tableBlock('SQL 개선 검토', ['규칙', '제안 유형', '사전 조건', '의미적 위험', '검증 절차'], recommendations) } : {}),
   };

@@ -4,6 +4,8 @@ import { emptyMeasurements } from '../report/measurements';
 import { toHtml, toMarkdown } from '../report/reportExport';
 import { buildReport, type ReportSources } from '../report/reportDocument';
 import { evaluateMeasurements } from '../report/measurements';
+import { summarizeRuns } from '../statistics/ssmsMeasurements';
+import { parseStatistics } from '../statistics/ssmsParser';
 import type { AnalysisResult } from '../types/analysis';
 import type { PlanResult } from '../api/executionPlanApi';
 import { captureSnapshot } from './analysisSnapshot';
@@ -24,6 +26,35 @@ const draft: ProjectDraft = {
 const archive = { capturedAt: createdAt, applicationVersion: '0.1.0',
   sql: { diagnostics: [{ name: 'SQL002', count: 12 }] }, plan: null, comparison: null };
 const project = () => makeProject(draft, identity, archive, updatedAt);
+
+test.each([1, 2])('keeps conversion counts and redacts SQL in V%i projects and both report formats', version => {
+  const marker = 'SYNTHETIC_CONVERSION_SOURCE';
+  const analysis: AnalysisResult = { parseSucceeded: true, parseErrors: [], disclaimer: marker,
+    findings: ['SQL007', 'SQL008', 'SQL008', 'SQL009'].map(ruleId => ({
+      ruleId, severity: 'warning', title: marker, message: marker, suggestion: marker, verification: marker,
+      requiresExecutionPlan: true, startLine: 1, startColumn: 1, endLine: 1, endColumn: 2,
+    })) };
+  const snapshot = captureSnapshot(analysis, null, null, '0.1.0', createdAt)!;
+  const parsed = parseStatistics('SQL Server Execution Times:\nCPU time = 2 ms, elapsed time = 3 ms.');
+  const selected = { ...draft, ssms: { source: 'ssms-selected' as const, targetConfirmed: false,
+    conditions: emptyMeasurements.conditions, sides: summarizeRuns({ before: [{ id: 1, parsed,
+      timeLine: parsed.times[0].start, ioLines: new Set<number>(), confirmed: true, excluded: false }], after: [] }) } };
+  const saved = makeProject(version === 2 ? selected : draft, identity, snapshot, updatedAt);
+  expect(saved.schemaVersion).toBe(version);
+  const serialized = JSON.stringify(saved);
+  expect(serialized).not.toMatch(/SYNTHETIC_CONVERSION_SOURCE|SQL009|Execution Times/);
+  const history = validateProject(parseProjectJson(serialized)).content.snapshot!;
+  expect(history.sql?.diagnostics).toEqual([{ name: 'SQL007', count: 1 }, { name: 'SQL008', count: 2 }]);
+  const document = buildReport({ ...draft, authoredAt: createdAt }, { analysis, plan: null, comparison: null,
+    archive: { snapshot: history, needsSources: false } }, draft.measurements, evaluateMeasurements(draft.measurements), 'unlinked');
+  for (const report of [toHtml(document), toMarkdown(document)]) {
+    expect(report).toContain('SQL007');
+    expect(report).toContain('SQL008');
+    expect(report).toContain('미측정');
+    expect(report).not.toMatch(/SYNTHETIC_CONVERSION_SOURCE|SQL009/);
+  }
+});
+
 function fakeFile(text: string, name = '테스트.sqltuning.json') {
   const bytes = new TextEncoder().encode(text);
   const file = new File([bytes], name);
@@ -141,7 +172,7 @@ test('exports a restored snapshot only as historical text alongside separately a
   const report = buildReport({ ...restored, authoredAt: imported.createdAt }, sources, restored.measurements,
     evaluateMeasurements(restored.measurements), 'reconnect');
   expect(report.sections.find(section => section.title.includes('SQL 정적 분석'))?.blocks)
-    .toEqual([{ kind: 'text', text: '정적 분석 완료 · SQL001~006 진단 없음' }]);
+    .toEqual([{ kind: 'text', text: '정적 분석 완료 · SQL001~008 진단 없음' }]);
   const html = toHtml(report);
   expect(html).toContain('현재 세션에서 분석됨');
   expect(html).toContain('저장된 프로젝트 기록');
