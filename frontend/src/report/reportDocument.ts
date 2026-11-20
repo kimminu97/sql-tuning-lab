@@ -5,11 +5,14 @@ import { conditionKeys, conditionLabels, evaluateMeasurements, metricLabels, obs
 import { noData, reportFromPlan, reportFromSql, tableBlock, textBlock, type ComparisonReport, type ReportBlock } from './reportSources';
 import { snapshotBlocks } from './snapshotReport';
 import type { AnalysisSnapshot } from '../project/analysisSnapshot';
+import { ssmsReportBlocks } from './ssmsReport';
+import type { SsmsSummary } from '../statistics/ssmsMeasurements';
 
 export type ReportSection = { title: string; blocks: ReportBlock[] };
 export type ReportDocument = { title: string; authoredAt: string; sections: ReportSection[] };
 export type DraftIdentity = { title: string; purpose: string; authoredAt: string; memo?: string };
 export type MeasurementLink = 'unlinked' | 'linked' | 'stale' | 'reconnect';
+export type ReportSsms = { summary: SsmsSummary; association: MeasurementLink; restored: boolean };
 export type ReportSources = {
   analysis: AnalysisResult | null;
   plan: PlanResult | null;
@@ -30,7 +33,7 @@ export function measurementLink(scope: object, linked: object | null): Measureme
 }
 
 export function buildReport(draft: DraftIdentity, sources: ReportSources, measurements: Measurements,
-  observed: ReturnType<typeof evaluateMeasurements>, association: MeasurementLink): ReportDocument {
+  observed: ReturnType<typeof evaluateMeasurements>, association: MeasurementLink, ssms?: ReportSsms): ReportDocument {
   const sql = reportFromSql(sources.analysis);
   const plan = reportFromPlan(sources.plan);
   const included = [sources.analysis ? 'SQL 정적 분석' : '', sources.plan ? '실행계획 파일' : '',
@@ -69,8 +72,13 @@ export function buildReport(draft: DraftIdentity, sources: ReportSources, measur
         blocks: sources.archive.snapshot ? snapshotBlocks(sources.archive.snapshot, sources.archive.needsSources) :
           [textBlock(noData), ...(sources.archive.needsSources ? [textBlock('원본 재연결 필요 · 현재 세션에서 새로 분석하세요.')] : [])],
       }] : []),
+      ...(ssms ? [{
+        title: ssms.restored && ssms.association !== 'linked' ? '이전 SSMS 측정 기록 · 프로젝트에서 복원됨' : '대표 측정값 · SSMS 반복 측정',
+        blocks: ssmsReportBlocks(ssms.summary, linkLabels[ssms.association]),
+      }] : []),
       { title: '사용자가 입력한 실측 성능', blocks: [
         textBlock(observed.hasValues ? linkLabels[association] : noData),
+        ...(ssms && observed.hasValues ? [textBlock('출처 · 사용자 직접 입력 기록을 별도로 보존했습니다.')] : []),
         tableBlock('관측된 측정값 차이', ['지표', '튜닝 전', '튜닝 후', '차이 · 후−전', '변화 방향과 비율'], recorded),
         textBlock('감소율은 (전−후) ÷ 전 × 100입니다. 읽기의 단위는 8 KiB 페이지입니다.'),
         tableBlock('측정 기록', ['항목', '사용자 입력'], [

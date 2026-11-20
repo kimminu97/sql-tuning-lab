@@ -1,5 +1,6 @@
 
 import assert from 'node:assert/strict';
+import { statisticsLimits, statisticsWorkflow } from './statistics-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -272,6 +273,9 @@ e2e('09 valid UTF-8 byte boundaries, malformed projects, keyboard confirmation a
 e2e('10 old API responses cannot cross a project switch', checkProjectRace);
 e2e('11 responsive workflow at 360, 768 and 1440 px', spatialCheck);
 e2e('12 500-node graph/compare, 501-node limit, ambiguity and performance', measureLargePlan);
+e2e('14 SSMS statistics selection, comparisons, reports and V2 restore', (page, context, t) => statisticsWorkflow(stack, page, t));
+e2e('15 SSMS malformed files, invalidation, resource bounds and 360 px layout', (page, context, t) => statisticsLimits(page, t),
+  { width: 360, height: 850 });
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

@@ -2,9 +2,11 @@
 import { conditionKeys, metricKeys, parseMeasurement, type Measurements } from '../report/measurements';
 import { comparisonModes, counterStates, holdReasons, operatorLabels, ruleIds, runtimeStates, warningLabels,
   type AnalysisSnapshot } from './analysisSnapshot';
+import { hasSideValues, hasSsmsValues, maxRuns, runStates, type SsmsSummary } from '../statistics/ssmsMeasurements';
+import { maxCounter, maxMessageBytes, maxRecords } from '../statistics/ssmsParser';
 
 export const projectFormat = 'sql-tuning-lab-project';
-export const projectVersion = 1;
+export const projectVersion = 2;
 export const applicationVersion = '0.1.0';
 export const projectExtension = '.sqltuning.json';
 export const maxProjectBytes = 128 * 1024;
@@ -23,7 +25,7 @@ const unitOptions = ['ms', 's'] as const;
 const conditionOptions = ['unconfirmed', 'confirmed', 'different'];
 
 export type ProjectIdentity = { projectId: string; createdAt: string };
-export type ProjectDraft = { title: string; purpose: string; memo: string; measurements: Measurements };
+export type ProjectDraft = { title: string; purpose: string; memo: string; measurements: Measurements; ssms?: SsmsSummary };
 type SavedValue = { input: string; canonical: number | null };
 type StoredMeasurements = Omit<Measurements, 'values' | 'repetitions'> & {
   values: Record<(typeof metricKeys)[number], Record<typeof sides[number], SavedValue>>;
@@ -31,11 +33,11 @@ type StoredMeasurements = Omit<Measurements, 'values' | 'repetitions'> & {
 };
 export type LocalProject = ProjectIdentity & {
   format: typeof projectFormat;
-  schemaVersion: typeof projectVersion;
+  schemaVersion: 1 | typeof projectVersion;
   applicationVersion: string;
   projectTitle: string;
   updatedAt: string;
-  content: { purpose: string; memo: string; measurements: StoredMeasurements; snapshot: AnalysisSnapshot | null };
+  content: { purpose: string; memo: string; measurements: StoredMeasurements; snapshot: AnalysisSnapshot | null; ssms?: SsmsSummary };
 };
 
 export class ProjectError extends Error {}
@@ -195,18 +197,70 @@ function validateSnapshot(value: unknown) {
   }
 }
 
-function validateV1(value: unknown): LocalProject {
+function validateSsms(value: unknown) {
+  const summary = shape(value, ['source', 'targetConfirmed', 'conditions', 'sides']);
+  enumValue(summary.source, ['ssms-selected']);
+  if (typeof summary.targetConfirmed !== 'boolean') invalid();
+  const conditions = shape(summary.conditions, conditionKeys);
+  for (const key of conditionKeys) enumValue(conditions[key], conditionOptions);
+  const records = shape(summary.sides, sides);
+  for (const side of sides) {
+    const data = shape(records[side], ['runs', 'metrics']);
+    if (!Array.isArray(data.runs) || data.runs.length > maxRuns) invalid();
+    let times = 0;
+    let reads = 0;
+    data.runs.forEach((run, index) => {
+      const row = shape(run, ['id', 'state', 'timeLine', 'ioCount']);
+      const state = enumValue(row.state, runStates);
+      const ioCount = nonnegative(row.ioCount);
+      if (row.id !== index + 1 || !Number.isSafeInteger(ioCount) || ioCount > maxRecords) invalid();
+      if (row.timeLine !== null) {
+        const timeLine = nonnegative(row.timeLine);
+        if (!Number.isSafeInteger(timeLine) || timeLine < 1 || timeLine > maxMessageBytes) invalid();
+      }
+      if (state === 'chosen') {
+        if (row.timeLine === null && ioCount === 0) invalid();
+        if (row.timeLine !== null) times++;
+        if (ioCount) reads++;
+      } else if (row.timeLine !== null || ioCount !== 0) invalid();
+    });
+
+    const metrics = shape(data.metrics, metricKeys);
+    for (const key of metricKeys) {
+      const range = shape(metrics[key], ['n', 'median', 'min', 'max']);
+      const n = nonnegative(range.n);
+      if (!Number.isSafeInteger(n) || n > (key === 'cpu' || key === 'elapsed' ? times : reads)) invalid();
+      if (n === 0) {
+        if (range.min !== null || range.max !== null || range.median !== null) invalid();
+        continue;
+      }
+      const min = nonnegative(range.min);
+      const max = nonnegative(range.max);
+      const median = nonnegative(range.median);
+      if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || max > maxCounter || median < min || median > max ||
+        !Number.isSafeInteger(median * 2) || (n % 2 && !Number.isSafeInteger(median)) ||
+        (n === 1 && min !== max) || (n === 2 && median !== (min + max) / 2)) invalid();
+    }
+  }
+  // All fields above have been validated before interpreting the numerical summary.
+  const ssms = value as SsmsSummary;
+  if (!hasSsmsValues(ssms.sides) || (ssms.targetConfirmed && !sides.every(side => hasSideValues(ssms.sides[side])))) invalid();
+}
+
+function validateVersion(value: unknown, version: 1 | 2): LocalProject {
   const project = shape(value, ['format', 'schemaVersion', 'applicationVersion', 'projectId', 'projectTitle', 'createdAt', 'updatedAt', 'content']);
   appVersion(project.applicationVersion);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(boundedText(project.projectId, 36)))
     invalid('프로젝트 ID 형식을 확인하세요.');
   if (!boundedText(project.projectTitle, 200).trim()) invalid('프로젝트 제목을 확인하세요.');
   if (utc(project.updatedAt) < utc(project.createdAt)) invalid('프로젝트 수정 시각이 작성 시각보다 이릅니다.');
-  const content = shape(project.content, ['purpose', 'memo', 'measurements', 'snapshot']);
+  if (version === 2 && !Object.hasOwn(object(project.content), 'ssms')) invalid('프로젝트 버전과 SSMS 집계 필드가 일치하지 않습니다.');
+  const content = shape(project.content, ['purpose', 'memo', 'measurements', 'snapshot', ...(version === 2 ? ['ssms'] : [])]);
   boundedText(content.purpose, 4000);
   boundedText(content.memo, 4000);
   validateMeasurements(content.measurements);
   validateSnapshot(content.snapshot);
+  if (version === 2) validateSsms(content.ssms);
   return value as LocalProject;
 }
 
@@ -215,7 +269,8 @@ export function validateProject(value: unknown): LocalProject {
   const root = object(value);
   if (root.format !== projectFormat) invalid('SQL Tuning Lab 프로젝트 형식이 아닙니다.');
   switch (root.schemaVersion) {
-    case 1: return validateV1(value);
+    case 1: return validateVersion(value, 1);
+    case 2: return validateVersion(value, 2);
     default: return invalid('지원하지 않는 프로젝트 스키마 버전입니다.');
   }
 }
@@ -255,9 +310,9 @@ export function makeProject(draft: ProjectDraft, identity: ProjectIdentity, snap
     before: saveValue(m.values[metric].before, unit), after: saveValue(m.values[metric].after, unit),
   });
   return {
-    format: projectFormat, schemaVersion: projectVersion, applicationVersion, projectId: identity.projectId,
+    format: projectFormat, schemaVersion: draft.ssms ? projectVersion : 1, applicationVersion, projectId: identity.projectId,
     createdAt: identity.createdAt, updatedAt, projectTitle: projectTitle(draft.title),
-    content: { purpose: draft.purpose, memo: draft.memo, snapshot, measurements: {
+    content: { purpose: draft.purpose, memo: draft.memo, snapshot, ...(draft.ssms ? { ssms: draft.ssms } : {}), measurements: {
       elapsedUnit: m.elapsedUnit, cpuUnit: m.cpuUnit,
       values: { elapsed: pair('elapsed', m.elapsedUnit), cpu: pair('cpu', m.cpuUnit),
         logical: pair('logical', 'pages'), physical: pair('physical', 'pages') },
@@ -276,6 +331,7 @@ export function restoreDraft(project: LocalProject): ProjectDraft {
   const pair = (key: (typeof metricKeys)[number]) => ({ before: m.values[key].before.input, after: m.values[key].after.input });
   return {
     title: project.projectTitle, purpose, memo,
+    ...(project.content.ssms ? { ssms: project.content.ssms } : {}),
     measurements: { ...m, values: { elapsed: pair('elapsed'), cpu: pair('cpu'), logical: pair('logical'), physical: pair('physical') },
       repetitions: m.repetitions.input },
   };

@@ -195,6 +195,10 @@ button:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
 .report-group[open] > :not(summary) { margin-top: .65rem; }
 .report-group fieldset { min-width: 0; border: 1px solid #405266; border-radius: .4rem; padding: .55rem; }
 .report-group legend { padding-inline: .25rem; }
+.ssms-panel, .ssms-run { display: grid; min-width: 0; gap: .65rem; }
+.ssms-panel :is(fieldset, .plan-table-scroll, input[type="file"]) { min-width: 0; max-width: 100%; }
+.ssms-panel .ssms-object { min-width: 10rem; max-width: 16rem; overflow-wrap: anywhere; }
+.ssms-panel .report-actions { align-items: center; }
 .report-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .report-actions button:not(.analyze) {
   padding: .4rem .65rem; border: 1px solid #639b91; border-radius: .4rem; cursor: pointer;

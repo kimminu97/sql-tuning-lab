@@ -17,7 +17,7 @@ export function LocalProjectControls({ project, draft, authoredAt, snapshot, has
   const [reading, setReading] = useState(false);
   const [candidate, setCandidate] = useState<LocalProject | null>(null);
   const selectedSnapshot = includeSnapshot ? snapshot : null;
-  const signature = JSON.stringify([projectTitle(draft.title), draft.purpose, draft.memo, draft.measurements, selectedSnapshot]);
+  const signature = JSON.stringify([projectTitle(draft.title), draft.purpose, draft.memo, draft.measurements, selectedSnapshot, draft.ssms]);
   const [baseline, setBaseline] = useState(signature);
   const dirty = baseline !== signature;
   const needsConfirmation = !!(project || hasSessionWork || dirty || lastDownload);
@@ -89,6 +89,7 @@ export function LocalProjectControls({ project, draft, authoredAt, snapshot, has
       </div>
       {showSave && <section className="project-save" aria-label="프로젝트 저장 확인">
         <p>제목, 분석 목적, 별도 메모, 실측 수치와 측정 조건을 저장합니다. 아래에서 자유 입력을 확인하세요.</p>
+        {draft.ssms && <p>선택한 SSMS 집계 수치, 출처, 조건과 회차 선택 상태를 포함합니다.</p>}
         <ul className="project-notes">
           {[draft.purpose, draft.memo, draft.measurements.method, draft.measurements.context, draft.measurements.serverVersion,
             draft.measurements.dataScope, draft.measurements.changes].filter(Boolean).map((text, index) =>

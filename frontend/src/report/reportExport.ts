@@ -18,7 +18,8 @@ function markdownBlock(block: ReportBlock) {
     case 'list': return block.items.map(item => '- ' + markdownCell(item)).join('\n');
     case 'table': {
       const row = (cells: string[]) => '| ' + cells.map(markdownCell).join(' | ') + ' |';
-      return ['**' + markdownCell(block.caption) + '**', '', row(block.headers), row(block.headers.map(() => '---')),
+      const separator = '| ' + block.headers.map(() => '---').join(' | ') + ' |';
+      return ['**' + markdownCell(block.caption) + '**', '', row(block.headers), separator,
         ...block.rows.map(row)].join('\n');
     }
   }

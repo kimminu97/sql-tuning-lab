@@ -1,6 +1,6 @@
 
 import { cloneElement, useId, useMemo, useState, type ReactElement } from 'react';
-import { buildReport, linkLabels, measurementLink, type ReportDocument, type ReportSources } from '../report/reportDocument';
+import { buildReport, linkLabels, measurementLink, type ReportDocument, type ReportSources, type ReportSsms } from '../report/reportDocument';
 import { downloadReport } from '../report/reportExport';
 import { conditionKeys, conditionLabels, emptyMeasurements, evaluateMeasurements, metricLabels, statuses,
   type ConditionStatus, type Measurements, type TimeUnit } from '../report/measurements';
@@ -9,6 +9,9 @@ import { captureSnapshot } from '../project/analysisSnapshot';
 import { applicationVersion, restoreDraft, type LocalProject } from '../project/localProject';
 import { snapshotBlocks } from '../report/snapshotReport';
 import { LocalProjectControls } from './LocalProjectControls';
+import { SsmsStatisticsPanel } from './SsmsStatisticsPanel';
+import { ssmsReportBlocks } from '../report/ssmsReport';
+import type { SsmsSummary } from '../statistics/ssmsMeasurements';
 
 function Text({ value }: { value: string }) {
   return <span className="report-text">{value}</span>;
@@ -64,9 +67,16 @@ export function TuningReportPanel({ analysis, plan, comparison, scope, project =
   const [authoredAt] = useState(() => project?.createdAt ?? new Date().toISOString());
   const [measurements, setMeasurements] = useState<Measurements>(initial.measurements);
   const [linkedScope, setLinkedScope] = useState<object | null>(null);
+  const [ssms, setSsms] = useState<SsmsSummary | null>(() => project?.content.ssms ?? null);
+  const [ssmsScope, setSsmsScope] = useState<object | null>(null);
+  const [ssmsRestored, setSsmsRestored] = useState(!!project?.content.ssms);
+  const [ssmsWork, setSsmsWork] = useState(false);
   const [open, setOpen] = useState(false);
   const [reviewed, setReviewed] = useState<ReportDocument | null>(null);
   const association = project && !linkedScope ? 'reconnect' : measurementLink(scope, linkedScope);
+  const ssmsAssociation = ssmsRestored && !ssmsScope ? 'reconnect' : measurementLink(scope, ssmsScope);
+  const representative = useMemo<ReportSsms | undefined>(() => ssms ?
+    { summary: ssms, association: ssmsAssociation, restored: ssmsRestored } : undefined, [ssms, ssmsAssociation, ssmsRestored]);
   const observed = useMemo(() => evaluateMeasurements(measurements), [measurements]);
   const past = project?.content.snapshot ?? null;
   const hasComparison = !!comparison && comparison.snapshot.mode !== 'pending';
@@ -76,12 +86,26 @@ export function TuningReportPanel({ analysis, plan, comparison, scope, project =
   const currentSnapshot = useMemo(() => captureSnapshot(analysis, plan, comparisonSnapshot, applicationVersion,
     new Date().toISOString()), [analysis, plan, comparisonSnapshot]);
   const report = useMemo(() => buildReport({ title, purpose, memo, authoredAt }, { analysis, plan, comparison,
-    archive: project ? { snapshot: past, needsSources } : undefined }, measurements, observed, association),
-  [title, purpose, memo, authoredAt, analysis, plan, comparison, project, past, needsSources, measurements, observed, association]);
+    archive: project ? { snapshot: past, needsSources } : undefined }, measurements, observed, association, representative),
+  [title, purpose, memo, authoredAt, analysis, plan, comparison, project, past, needsSources, measurements, observed, association, representative]);
   const ready = reviewed === report && !observed.invalid;
 
   function setField<K extends keyof Measurements>(key: K, value: Measurements[K]) {
     setMeasurements(previous => ({ ...previous, [key]: value }));
+    if (key === 'conditions') invalidateSsms();
+  }
+
+  function invalidateSsms() {
+    if (!ssmsRestored) {
+      setSsms(null);
+      setSsmsScope(null);
+    }
+  }
+
+  function adoptSsms(summary: SsmsSummary | null) {
+    setSsms(summary);
+    setSsmsScope(null);
+    setSsmsRestored(false);
   }
 
   return (
@@ -93,8 +117,8 @@ export function TuningReportPanel({ analysis, plan, comparison, scope, project =
           <Field label="분석 목적 또는 메모"><textarea value={purpose} onChange={e => setPurpose(e.target.value)} maxLength={4000} rows={2} /></Field>
           <Field label="별도 메모"><textarea value={memo} onChange={e => setMemo(e.target.value)} maxLength={4000} rows={2} /></Field>
         </div>
-        {onOpen && <LocalProjectControls project={project} draft={{ title, purpose, memo, measurements }} authoredAt={authoredAt}
-          snapshot={currentSnapshot ?? past} hasSessionWork={hasSessionWork} invalid={observed.invalid} onOpen={onOpen} />}
+        {onOpen && <LocalProjectControls project={project} draft={{ title, purpose, memo, measurements, ssms: ssms ?? undefined }} authoredAt={authoredAt}
+          snapshot={currentSnapshot ?? past} hasSessionWork={hasSessionWork || ssmsWork} invalid={observed.invalid} onOpen={onOpen} />}
         {project && <div className="project-history">
           <p>{needsSources ? '원본 재연결 필요 · SQL을 다시 입력하고 실행계획 파일을 다시 선택하세요.'
             : '현재 자료는 이 세션에서 새로 분석했습니다. 이전 기록은 별도로 표시됩니다.'}</p>
@@ -109,6 +133,25 @@ export function TuningReportPanel({ analysis, plan, comparison, scope, project =
           <li>실행계획 파일 · <strong>{plan ? '포함' : '자료 없음'}</strong></li>
           <li>전후 실행계획 비교 · <strong>{comparison ? '포함' : '자료 없음'}</strong></li>
         </ul>
+        <SsmsStatisticsPanel conditions={measurements.conditions} onAdopt={adoptSsms}
+          onInvalidate={invalidateSsms} onWork={() => setSsmsWork(true)} />
+        {ssms && <div className="report-link">
+          <p>{ssmsRestored ? '프로젝트에서 복원한 SSMS 집계 · 원본 메시지 없이 저장된 수치' :
+            '대표 측정값 · 사용자가 선택한 SSMS 집계'}</p>
+          <p role="status">{linkLabels[ssmsAssociation]}</p>
+          {ssmsRestored && <details className="report-group">
+            <summary>저장된 SSMS 집계 보기</summary>
+            {ssmsReportBlocks(ssms, linkLabels[ssmsAssociation]).map((block, index) => <PreviewBlock key={index} block={block} />)}
+          </details>}
+          <div className="report-actions">
+            <button type="button" disabled={!hasSources || (ssmsRestored && needsSources) || ssmsAssociation === 'linked'}
+              onClick={() => setSsmsScope(scope)}>
+              {hasComparison ? '현재 선택한 전후 실행계획과 SSMS 측정 연결 확인' : '현재 분석 자료와 SSMS 측정 연결 확인'}
+            </button>
+            {ssmsScope && <button type="button" onClick={() => setSsmsScope(null)}>SSMS 측정 연결 해제</button>}
+            <button type="button" onClick={() => adoptSsms(null)}>SSMS 대표 측정값 선택 해제</button>
+          </div>
+        </div>}
         <details className="report-group">
           <summary>사용자 실측 성능 입력</summary>
           <p>외부에서 측정한 수치를 입력하세요. 빈 값과 0은 따로 기록합니다.</p>
