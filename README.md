@@ -2,7 +2,27 @@
 
 Windows에서 실행하는 T-SQL 정적 분석 도구입니다. Monaco Editor에 SQL을 입력하고 **SQL 분석**을 누르면 ScriptDom이 파싱합니다. 결과 카드에서 진단을 선택하면 해당 SQL 구간이 편집기에서 선택됩니다.
 
-## Windows PowerShell에서 실행
+## Windows 배포판 사용
+
+1. `SQL-Tuning-Lab-win-x64.zip` 전체를 원하는 폴더에 압축 해제합니다.
+2. 폴더의 **SQL Tuning Lab.exe**를 실행합니다. 서버가 준비되면 Windows 기본 브라우저가 열립니다. 브라우저가 자동으로 열리지 않으면 콘솔의 `http://127.0.0.1:포트/` 주소를 사용합니다. 주소는 실행할 때마다 달라질 수 있습니다.
+3. 작업을 마치면 아래 [프로젝트 저장 절차](#로컬-프로젝트-저장과-불러오기)로 JSON을 내려받은 뒤 콘솔에서 **Ctrl+C**를 누릅니다. 다음 실행에서 **프로젝트 불러오기**로 저장 파일을 엽니다. 브라우저 탭을 닫은 뒤에도 콘솔에서 서버를 종료할 수 있습니다.
+
+Windows x64 패키지에 .NET 런타임과 프런트엔드가 포함됩니다. 압축을 푼 상태에서 `wwwroot`와 런타임 파일을 EXE 옆에 두세요. 실행 창에 화면 파일 누락이 표시되면 ZIP 전체를 새 폴더에 다시 압축 해제합니다. EXE는 코드 서명되지 않았으며 Defender 또는 SmartScreen에서 경고가 표시될 수 있습니다. 배포 출처와 조직 보안 정책을 확인하세요. [패키지 구조와 Windows 검증](docs/phase8/windows-packaging-design.md)
+
+### Windows 패키지 빌드
+
+.NET 10 SDK와 Node.js/npm을 준비한 뒤 프로젝트 루트의 PowerShell에서 실행합니다.
+
+```powershell
+.\scripts\build-windows.ps1 -Zip
+```
+
+스크립트는 `release/<빌드 ID>/`에 `SQL-Tuning-Lab-win-x64` 폴더와 같은 이름의 ZIP을 만듭니다. 폴더만 만들려면 `-Zip`을 생략합니다. 새 실행마다 고유한 빌드 디렉터리를 사용하고 완료된 패키지 경로를 출력합니다.
+
+`npm ci`가 파일 잠금으로 실패하면 실행 중인 개발 서버나 테스트를 해당 콘솔에서 종료하고 빌드를 다시 실행합니다. EXE가 접속 주소를 출력한 상태에서 브라우저를 열지 못하면 주소를 복사해 사용할 수 있습니다.
+
+## 개발 환경에서 실행
 
 .NET 10 LTS SDK와 npm을 포함한 Node.js 24가 필요합니다. [Microsoft .NET SDK 다운로드](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) · [Node.js 다운로드](https://nodejs.org/en/download)
 
@@ -95,6 +115,8 @@ npm.cmd run test:e2e
 설치된 Chrome의 표준 Windows 경로를 사용합니다. 경로가 다르면 SQL_TUNING_CHROME 환경변수에 실행 파일 경로를 지정합니다. 또는 npx playwright-core install chromium으로 테스트용 Chromium을 준비할 수 있습니다. 빌드 출력이나 SDK 경로가 따로 있으면 SQL_TUNING_E2E_API_DLL과 SQL_TUNING_DOTNET을 지정합니다.
 
 Microsoft 공개 Showplan 검증은 SQL_TUNING_E2E_PUBLIC_PLAN에 보고서에서 지정한 UTF-16 사본 경로를 설정할 때 실행합니다. [E2E 구성, 검증 결과와 공개 계획 재현](docs/phase7/end-to-end-validation-report.md)
+
+배포본 검증은 `SQL_TUNING_E2E_WINDOWS_EXE`에 압축을 푼 EXE의 절대 경로를 지정하고 `frontend`에서 `npm.cmd run test:e2e`와 `npm.cmd run test:windows-package`를 실행합니다. 이 모드에서는 앱의 `--no-browser` 옵션과 테스트 전용 Chrome을 사용합니다. 검증 후 환경변수를 제거하면 기존 개발용 모드로 돌아갑니다.
 
 ## 분석 범위와 API
 

@@ -9,7 +9,14 @@ import { checkReport, checkProject, checkProjectBoundaries, checkProjectRace } f
 import { measureLargePlan, spatialCheck } from './scale.mjs';
 
 let stack;
-before(async () => { stack = await startStack(); });
+before(async () => {
+  stack = await startStack();
+  await withPage(stack, async (tab, _context, navigationStarted) => {
+    await tab.getByRole('textbox', { name: 'T-SQL 입력' }).waitFor();
+    console.info('startup ms ' + JSON.stringify({ serverReady: Number(stack.serverReadyMs.toFixed(1)),
+      firstEditor: Number((performance.now() - navigationStarted).toFixed(1)) }));
+  });
+});
 after(async () => {
   if (!stack) return;
   try {

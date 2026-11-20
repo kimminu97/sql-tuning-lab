@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -122,16 +123,22 @@ function chromeOptions() {
   return {};
 }
 
-export async function startStack() {
+export async function startStack({ environment = {} } = {}) {
+  const packagedExe = process.env.SQL_TUNING_E2E_WINDOWS_EXE;
   const dll = process.env.SQL_TUNING_E2E_API_DLL || join(root, 'backend', 'SqlTuningLab.Api', 'bin', 'Debug', 'net10.0', 'SqlTuningLab.Api.dll');
-  if (!existsSync(dll) || !existsSync(join(frontend, 'dist', 'index.html')))
+  if (packagedExe && !existsSync(packagedExe))
+    throw new Error('SQL_TUNING_E2E_WINDOWS_EXE must point to a published SQL Tuning Lab.exe.');
+  if (!packagedExe && (!existsSync(dll) || !existsSync(join(frontend, 'dist', 'index.html'))))
     throw new Error('Build the .NET solution and frontend before running E2E. Check SQL_TUNING_E2E_API_DLL for a custom build.');
   const stopped = deferred();
-  const child = spawn(process.env.SQL_TUNING_DOTNET || 'dotnet', [resolve(dll), '--urls', 'http://127.0.0.1:0'],
-    { cwd: root, windowsHide: true, env: { ...process.env, ASPNETCORE_ENVIRONMENT: 'Production',
-      DOTNET_ENVIRONMENT: 'Production', 'Logging__LogLevel__Default': 'Information',
-      'Logging__LogLevel__Microsoft.Hosting.Lifetime': 'Information' },
-      stdio: ['ignore', 'pipe', 'pipe'] });
+  const env = { ...process.env, ASPNETCORE_ENVIRONMENT: 'Production',
+    DOTNET_ENVIRONMENT: 'Production', 'Logging__LogLevel__Default': 'Information',
+    'Logging__LogLevel__Microsoft.Hosting.Lifetime': 'Information', ...environment };
+  const started = performance.now();
+  const child = packagedExe
+    ? spawn(resolve(packagedExe), ['--no-browser'], { cwd: tmpdir(), windowsHide: true, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    : spawn(process.env.SQL_TUNING_DOTNET || 'dotnet', [resolve(dll), '--urls', 'http://127.0.0.1:0'],
+      { cwd: root, windowsHide: true, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   let browser;
   let ui;
@@ -160,11 +167,15 @@ export async function startStack() {
       child.stdout.on('data', onData);
       child.stderr.on('data', onData);
     });
-    ui = await preview({ root: frontend, configFile: join(frontend, 'vite.config.ts'), logLevel: 'error',
-      preview: { host: '127.0.0.1', port: 0, strictPort: true, proxy: { '/api': address } } });
-    const port = ui.httpServer.address().port;
+    const serverReadyMs = performance.now() - started;
+    let url = address;
+    if (!packagedExe) {
+      ui = await preview({ root: frontend, configFile: join(frontend, 'vite.config.ts'), logLevel: 'error',
+        preview: { host: '127.0.0.1', port: 0, strictPort: true, proxy: { '/api': address } } });
+      url = 'http://127.0.0.1:' + ui.httpServer.address().port;
+    }
     browser = await chromium.launch({ ...chromeOptions(), headless: true });
-    return { browser, url: 'http://127.0.0.1:' + port, api: address, apiLog: () => log, stop };
+    return { browser, url, api: address, pid: child.pid, serverReadyMs, apiLog: () => log, stop };
   } catch (error) {
     await stop();
     throw error;
@@ -199,8 +210,9 @@ export async function withPage(stack, work, viewport = { width: 1440, height: 90
   page.setDefaultTimeout(9000);
   page.on('pageerror', error => errors.push(error.message));
   try {
+    const navigationStarted = performance.now();
     await page.goto(stack.url, { waitUntil: 'load' });
-    const result = await work(page, context);
+    const result = await work(page, context, navigationStarted);
     await page.waitForFunction(() => window.downloadUrls.size === 0);
     assert.deepEqual(errors, [], 'unexpected browser exceptions');
     assert.deepEqual(external, [], 'unexpected external requests');

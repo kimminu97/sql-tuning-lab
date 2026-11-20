@@ -1,6 +1,9 @@
 using System.Text.Json;
 using SqlTuningLab.Core;
 
+#if WINDOWS_LOCAL_PACKAGE
+return await WindowsLocalPackage.RunAsync(args, MapApi);
+#else
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     policy.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173")
@@ -10,38 +13,44 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
     app.UseCors();
 
-app.MapPost("/api/analyze", async (HttpRequest request, CancellationToken cancellationToken) =>
-{
-    if (!request.HasJsonContentType())
-        return Results.Problem("JSON 요청이 필요합니다.", statusCode: 415);
-
-    AnalyzeRequest? input;
-    try
-    {
-        input = await request.ReadFromJsonAsync<AnalyzeRequest>(cancellationToken);
-    }
-    catch (JsonException)
-    {
-        return Results.BadRequest(new { message = "요청 JSON 형식을 확인하세요." });
-    }
-
-    if (string.IsNullOrWhiteSpace(input?.Sql))
-        return Results.BadRequest(new { message = "분석할 SQL을 입력하세요." });
-
-    if (input.Sql.Length > SqlAnalyzer.MaxLength)
-        return Results.Json(new { message = "SQL은 최대 200,000자까지 입력할 수 있습니다." }, statusCode: 413);
-
-    if (!string.Equals(input.Dialect, "tsql", StringComparison.OrdinalIgnoreCase))
-        return Results.BadRequest(new { message = "T-SQL 방언만 지원합니다." });
-
-    return Results.Ok(SqlAnalyzer.Analyze(input.Sql));
-});
-
-app.MapPost("/api/execution-plan/analyze", ExecutionPlanEndpoint.Analyze);
-app.MapPost("/api/execution-plan/compare", PlanComparisonEndpoint.Compare);
-app.MapPost("/api/sql-plan-links", SqlPlanLinkEndpoint.Match);
-
+MapApi(app);
 app.Run();
+return 0;
+#endif
+
+static void MapApi(WebApplication app)
+{
+    app.MapPost("/api/analyze", async (HttpRequest request, CancellationToken cancellationToken) =>
+    {
+        if (!request.HasJsonContentType())
+            return Results.Problem("JSON 요청이 필요합니다.", statusCode: 415);
+
+        AnalyzeRequest? input;
+        try
+        {
+            input = await request.ReadFromJsonAsync<AnalyzeRequest>(cancellationToken);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new { message = "요청 JSON 형식을 확인하세요." });
+        }
+
+        if (string.IsNullOrWhiteSpace(input?.Sql))
+            return Results.BadRequest(new { message = "분석할 SQL을 입력하세요." });
+
+        if (input.Sql.Length > SqlAnalyzer.MaxLength)
+            return Results.Json(new { message = "SQL은 최대 200,000자까지 입력할 수 있습니다." }, statusCode: 413);
+
+        if (!string.Equals(input.Dialect, "tsql", StringComparison.OrdinalIgnoreCase))
+            return Results.BadRequest(new { message = "T-SQL 방언만 지원합니다." });
+
+        return Results.Ok(SqlAnalyzer.Analyze(input.Sql));
+    });
+
+    app.MapPost("/api/execution-plan/analyze", ExecutionPlanEndpoint.Analyze);
+    app.MapPost("/api/execution-plan/compare", PlanComparisonEndpoint.Compare);
+    app.MapPost("/api/sql-plan-links", SqlPlanLinkEndpoint.Match);
+}
 
 public record AnalyzeRequest(string? Sql, string? Dialect);
 public partial class Program;
