@@ -10,6 +10,7 @@ import type { AnalysisResult, Finding } from './types/analysis';
 import { TuningReportPanel } from './components/TuningReportPanel';
 import type { ComparisonReport } from './report/reportSources';
 import type { LocalProject } from './project/localProject';
+import type { PlanEvidence, SideMap } from './statistics/planStatistics';
 
 const initialSql = 'SELECT *\nFROM dbo.Orders;';
 type OpenLink = { analysis: AnalysisResult; upload: PlanUpload; sqlStatementKey: string; planStatementKey: string };
@@ -29,12 +30,14 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const [upload, setUpload] = useState<PlanUpload | null>(null);
   const [openLink, setOpenLink] = useState<OpenLink | null>(null);
   const [comparisonReport, setComparisonReport] = useState<ComparisonReport | null>(null);
+  const [planEvidence, setPlanEvidence] = useState<SideMap<PlanEvidence | null>>({ before: null, after: null });
   const [planInputs, changePlanInput] = useState(0);
   const activeRequest = useRef<AbortController | null>(null);
   const editor = useRef<SqlEditorHandle>(null);
   const analysis = state.kind === 'result' && state.result.parseSucceeded ? state.result : null;
   const reportScope = useMemo(() => ({}),
     [sql, state.kind, analysis, upload, planInputs, comparisonReport?.scope]);
+  const sqlScope = useMemo(() => ({}), [sql]);
   const links = useSqlPlanLinks(sql, analysis, upload);
   const session = links.current;
   const navigation = openLink && session && openLink.analysis === session.analysis && openLink.upload === session.upload &&
@@ -128,9 +131,10 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
       <ExecutionPlanPanel onUpload={changeUpload} navigation={navigation}
         reviewed={navigation ? session?.reviewed.get(navigation.sqlStatementKey) : undefined}
         onReview={navigation ? review => links.markOperator(navigation.sqlStatementKey, review) : undefined} />
-      <PlanComparisonPanel onReport={setComparisonReport} onInputChange={changeComparisonInput} />
+      <PlanComparisonPanel onReport={setComparisonReport} onInputChange={changeComparisonInput} onEvidence={setPlanEvidence} />
       <TuningReportPanel analysis={analysis} plan={upload?.result ?? null} comparison={comparisonReport} scope={reportScope}
-        project={project} hasSessionWork={sql !== startingSql || state.kind !== 'idle' || planInputs > 0} onOpen={openProject} />
+        project={project} hasSessionWork={sql !== startingSql || state.kind !== 'idle' || planInputs > 0} onOpen={openProject}
+        planEvidence={planEvidence} sqlScope={sqlScope} />
     </main>
   );
 }

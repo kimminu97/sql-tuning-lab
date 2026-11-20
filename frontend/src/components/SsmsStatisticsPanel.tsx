@@ -1,14 +1,15 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { metricLabels, type Measurements } from '../report/measurements';
 import {
-  comparisonStatus, hasSideValues, hasSsmsValues, maxRuns, measurementSides, sideLabels, ssmsRows, statValue, summarizeRuns,
+  comparisonStatus, hasSideValues, hasSsmsValues, maxRuns, measurementSides, sideLabels, ssmsRows, statValue, summarizeWithLob,
   type MeasurementRun, type MeasurementSide, type SsmsSummary,
 } from '../statistics/ssmsMeasurements';
 import {
   ioLabels, messageFits, parseStatistics, readStatisticsFile, StatisticsInputError, warningText, type IoMetric,
 } from '../statistics/ssmsParser';
+import type { RunReference, StatisticsEvidence } from '../statistics/planStatistics';
 
-type Run = MeasurementRun & { description: string; reason: string };
+type Run = MeasurementRun & { description: string; reason: string; revision: object };
 type Runs = Record<MeasurementSide, Run[]>;
 const ioKeys = Object.keys(ioLabels) as IoMetric[];
 const pageSize = 40;
@@ -192,16 +193,29 @@ function RunEditor({ run, initialText, remember, update }: {
   </div>;
 }
 
-export function SsmsStatisticsPanel({ conditions, onAdopt, onInvalidate, onWork }: {
+export function SsmsStatisticsPanel({ conditions, onAdopt, onInvalidate, onWork, onEvidence }: {
   conditions: Measurements['conditions']; onAdopt: (summary: SsmsSummary) => void; onInvalidate: () => void; onWork: () => void;
+  onEvidence?: (evidence: StatisticsEvidence | null) => void;
 }) {
   const [runs, setRuns] = useState<Runs>({ before: [], after: [] });
   const [active, setActive] = useState<{ side: MeasurementSide; id: number } | null>(null);
   const [targetConfirmed, setTargetConfirmed] = useState(false);
   const drafts = useRef(new Map<string, string>());
   const editor = active ? runs[active.side].find(run => run.id === active.id) : null;
-  const sides = useMemo(() => summarizeRuns(runs), [runs]);
-  const summary: SsmsSummary = { source: 'ssms-selected', targetConfirmed, sides, conditions };
+  const before = useMemo(() => summarizeWithLob(runs.before), [runs.before]);
+  const after = useMemo(() => summarizeWithLob(runs.after), [runs.after]);
+  const sides = useMemo(() => ({ before: before.summary, after: after.summary }), [before, after]);
+  const summary = useMemo<SsmsSummary>(() => ({ source: 'ssms-selected', targetConfirmed, sides, conditions }),
+    [targetConfirmed, sides, conditions]);
+  const references = useMemo(() => {
+    const forSide = (side: MeasurementSide) => sides[side].runs.flatMap((row, i): RunReference[] => row.state === 'chosen'
+      ? [{ id: row.id, timeLine: row.timeLine, ioLines: [...runs[side][i].ioLines], revision: runs[side][i].revision }] : []);
+    return { before: forSide('before'), after: forSide('after') };
+  }, [runs, sides]);
+  useLayoutEffect(() => {
+    onEvidence?.(runs.before.length || runs.after.length ? { summary, runs: references,
+      lob: { before: before.lob, after: after.lob } } : null);
+  }, [onEvidence, summary, references, runs.before.length, runs.after.length, before, after]);
   const hasValues = hasSsmsValues(sides);
   const hasBothSides = measurementSides.every(side => hasSideValues(sides[side]));
 
@@ -213,7 +227,7 @@ export function SsmsStatisticsPanel({ conditions, onAdopt, onInvalidate, onWork 
   function add(side: MeasurementSide) {
     const id = runs[side].length + 1;
     setRuns(previous => ({ ...previous, [side]: [...previous[side], {
-      id, parsed: null, ...blankSelection, excluded: false, description: '', reason: '',
+      id, parsed: null, ...blankSelection, excluded: false, description: '', reason: '', revision: {},
     }] }));
     setActive({ side, id });
     onWork();
@@ -221,7 +235,7 @@ export function SsmsStatisticsPanel({ conditions, onAdopt, onInvalidate, onWork 
   }
 
   return <section className="report-group ssms-panel" aria-labelledby="ssms-heading">
-    <h3 id="ssms-heading">실측 성능 분석</h3>
+    <h3 id="ssms-heading" tabIndex={-1}>실측 성능 분석</h3>
     <p>SSMS 메시지를 회차별로 해석합니다. 같은 실행에 해당하는 TIME과 IO를 선택한 뒤 확인하세요.</p>
     <div className="report-field-grid">
       {measurementSides.map(side => <div key={side} className="ssms-run">
@@ -244,7 +258,7 @@ export function SsmsStatisticsPanel({ conditions, onAdopt, onInvalidate, onWork 
         remember={value => drafts.current.set(active.side + active.id, value)}
         update={(patch, affectsSummary = true) => {
           setRuns(previous => ({ ...previous, [active.side]: previous[active.side].map(run =>
-            run.id === active.id ? { ...run, ...patch } : run) }));
+            run.id === active.id ? { ...run, ...patch, revision: affectsSummary ? {} : run.revision } : run) }));
           if (affectsSummary) invalidate();
         }} />
     </fieldset>}

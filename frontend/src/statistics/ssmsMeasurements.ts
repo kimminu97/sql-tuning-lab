@@ -1,10 +1,12 @@
 import { conditionKeys, measureDifference, metricKeys, rateLabel, type Measurements, type Metric } from '../report/measurements';
-import { maxCounter, type Statistics } from './ssmsParser';
+import { maxCounter, type IoRecord, type Statistics } from './ssmsParser';
 
 export const measurementSides = ['before', 'after'] as const;
 export type MeasurementSide = typeof measurementSides[number];
 export const sideLabels = { before: '튜닝 전', after: '튜닝 후' };
 export const maxRuns = 24;
+export const lobMetrics = ['lobLogical', 'lobPhysical', 'lobAhead', 'lobPageServer', 'lobPageServerAhead'] as const;
+export type LobMetric = typeof lobMetrics[number];
 export type MeasurementRun = {
   id: number;
   parsed: Statistics | null;
@@ -36,8 +38,21 @@ export function summarizeSamples(values: number[]): MetricSummary {
   return { n: sorted.length, median, min: sorted[0], max: sorted[sorted.length - 1] };
 }
 
-function summarizeSide(runs: readonly MeasurementRun[]): SideSummary {
+function selectedTotal(io: IoRecord[], key: 'logical' | 'physical' | LobMetric) {
+  let sum = 0;
+  if (!io.length) return null;
+  for (const record of io) {
+    const value = record.fields[key];
+    if (value === undefined) return null;
+    sum += value;
+    if (sum > maxCounter) return null;
+  }
+  return sum;
+}
+
+function summarizeSide(runs: readonly MeasurementRun[], includeLob: boolean) {
   const values = metricRecord<number[]>(() => []);
+  const lob = Object.fromEntries(lobMetrics.map(key => [key, [] as number[]])) as Record<LobMetric, number[]>;
   const ledger = runs.map(run => {
     const state: Selection['state'] = run.excluded ? 'excluded' : run.confirmed && run.parsed ? 'chosen' : 'pending';
     if (state !== 'chosen' || !run.parsed) return { id: run.id, state, timeLine: null, ioCount: 0 };
@@ -46,21 +61,28 @@ function summarizeSide(runs: readonly MeasurementRun[]): SideSummary {
     if (time?.cpu != null) values.cpu.push(time.cpu);
     const io = run.parsed.io.filter(record => run.ioLines.has(record.start));
     for (const key of ['logical', 'physical'] as const) {
-      let sum = 0;
-      if (io.length && io.every(record => {
-        const value = record.fields[key];
-        if (value === undefined) return false;
-        sum += value;
-        return sum <= maxCounter;
-      })) values[key].push(sum);
+      const total = selectedTotal(io, key);
+      if (total !== null) values[key].push(total);
+    }
+    if (includeLob) {
+      for (const key of lobMetrics) {
+        const total = selectedTotal(io, key);
+        if (total !== null) lob[key].push(total);
+      }
     }
     return { id: run.id, state, timeLine: time?.start ?? null, ioCount: io.length };
   });
-  return { runs: ledger, metrics: metricRecord(metric => summarizeSamples(values[metric])) };
+  const summary: SideSummary = { runs: ledger, metrics: metricRecord(metric => summarizeSamples(values[metric])) };
+  return { summary, lob };
 }
 
 export function summarizeRuns(runs: Record<MeasurementSide, readonly MeasurementRun[]>) {
-  return { before: summarizeSide(runs.before), after: summarizeSide(runs.after) };
+  return { before: summarizeSide(runs.before, false).summary, after: summarizeSide(runs.after, false).summary };
+}
+
+export function summarizeWithLob(runs: readonly MeasurementRun[]) {
+  const { summary, lob } = summarizeSide(runs, true);
+  return { summary, lob: Object.fromEntries(lobMetrics.map(key => [key, summarizeSamples(lob[key])])) as Record<LobMetric, MetricSummary> };
 }
 
 export function hasSideValues(side: SideSummary) {

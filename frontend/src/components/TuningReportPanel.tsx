@@ -1,5 +1,5 @@
 
-import { cloneElement, useId, useMemo, useState, type ReactElement } from 'react';
+import { cloneElement, useId, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
 import { buildReport, linkLabels, measurementLink, type ReportDocument, type ReportSources, type ReportSsms } from '../report/reportDocument';
 import { downloadReport } from '../report/reportExport';
 import { conditionKeys, conditionLabels, emptyMeasurements, evaluateMeasurements, metricLabels, statuses,
@@ -12,6 +12,13 @@ import { LocalProjectControls } from './LocalProjectControls';
 import { SsmsStatisticsPanel } from './SsmsStatisticsPanel';
 import { ssmsReportBlocks } from '../report/ssmsReport';
 import type { SsmsSummary } from '../statistics/ssmsMeasurements';
+import { correlate, makeLink, type LinkEvidence, type PlanEvidence, type PlanStatisticsLink, type SideMap,
+  type StatisticsEvidence } from '../statistics/planStatistics';
+import { measurementSides, type MeasurementSide } from '../statistics/ssmsMeasurements';
+import { PlanStatisticsLinks } from './PlanStatisticsLinks';
+import { correlationBlocks } from '../report/planStatisticsReport';
+
+const noPlanEvidence = { before: null, after: null };
 
 function Text({ value }: { value: string }) {
   return <span className="report-text">{value}</span>;
@@ -57,8 +64,10 @@ function Field({ label, children, error }: {
   </div>;
 }
 
-export function TuningReportPanel({ analysis, plan, comparison, scope, project = null, hasSessionWork = false, onOpen }: ReportSources & {
+export function TuningReportPanel({ analysis, plan, comparison, scope, project = null, hasSessionWork = false, onOpen,
+  planEvidence = noPlanEvidence, sqlScope = scope }: ReportSources & {
   scope: object; project?: LocalProject | null; hasSessionWork?: boolean; onOpen?: (project: LocalProject) => void;
+  planEvidence?: SideMap<PlanEvidence | null>; sqlScope?: object;
 }) {
   const [initial] = useState(() => project ? restoreDraft(project) : { title: '', purpose: '', memo: '', measurements: emptyMeasurements });
   const [title, setTitle] = useState(initial.title);
@@ -71,6 +80,20 @@ export function TuningReportPanel({ analysis, plan, comparison, scope, project =
   const [ssmsScope, setSsmsScope] = useState<object | null>(null);
   const [ssmsRestored, setSsmsRestored] = useState(!!project?.content.ssms);
   const [ssmsWork, setSsmsWork] = useState(false);
+  const [statisticsEvidence, setStatisticsEvidence] = useState<StatisticsEvidence | null>(null);
+  const [links, setLinks] = useState<SideMap<PlanStatisticsLink | null>>({ before: null, after: null });
+  const correlation = useMemo(() => correlate(planEvidence, statisticsEvidence, links, sqlScope),
+    [planEvidence, statisticsEvidence, links, sqlScope]);
+  const integratedBlocks = useMemo(() => correlationBlocks(correlation), [correlation]);
+  const exportCorrelation = ssms && !ssmsRestored && statisticsEvidence?.summary === ssms ? integratedBlocks : undefined;
+  useLayoutEffect(() => {
+    const expired = measurementSides.filter(side => correlation.status[side] === 'stale' && !links[side]?.stale);
+    if (expired.length) setLinks(previous => {
+      const next = { ...previous };
+      for (const side of expired) if (next[side] === links[side] && next[side]) next[side] = { ...next[side]!, stale: true };
+      return next;
+    });
+  }, [correlation, links]);
   const [open, setOpen] = useState(false);
   const [reviewed, setReviewed] = useState<ReportDocument | null>(null);
   const association = project && !linkedScope ? 'reconnect' : measurementLink(scope, linkedScope);
@@ -86,8 +109,9 @@ export function TuningReportPanel({ analysis, plan, comparison, scope, project =
   const currentSnapshot = useMemo(() => captureSnapshot(analysis, plan, comparisonSnapshot, applicationVersion,
     new Date().toISOString()), [analysis, plan, comparisonSnapshot]);
   const report = useMemo(() => buildReport({ title, purpose, memo, authoredAt }, { analysis, plan, comparison,
-    archive: project ? { snapshot: past, needsSources } : undefined }, measurements, observed, association, representative),
-  [title, purpose, memo, authoredAt, analysis, plan, comparison, project, past, needsSources, measurements, observed, association, representative]);
+    archive: project ? { snapshot: past, needsSources } : undefined }, measurements, observed, association, representative, exportCorrelation),
+  [title, purpose, memo, authoredAt, analysis, plan, comparison, project, past, needsSources, measurements, observed, association, representative,
+    exportCorrelation]);
   const ready = reviewed === report && !observed.invalid;
 
   function setField<K extends keyof Measurements>(key: K, value: Measurements[K]) {
@@ -106,6 +130,11 @@ export function TuningReportPanel({ analysis, plan, comparison, scope, project =
     setSsms(summary);
     setSsmsScope(null);
     setSsmsRestored(false);
+  }
+
+  function setCorrelationLink(side: MeasurementSide, evidence: LinkEvidence | null) {
+    const link = evidence ? makeLink(planEvidence[side], statisticsEvidence?.runs[side] ?? [], sqlScope, evidence) : null;
+    setLinks(previous => ({ ...previous, [side]: link }));
   }
 
   return (
@@ -134,7 +163,10 @@ export function TuningReportPanel({ analysis, plan, comparison, scope, project =
           <li>전후 실행계획 비교 · <strong>{comparison ? '포함' : '자료 없음'}</strong></li>
         </ul>
         <SsmsStatisticsPanel conditions={measurements.conditions} onAdopt={adoptSsms}
-          onInvalidate={invalidateSsms} onWork={() => setSsmsWork(true)} />
+          onInvalidate={invalidateSsms} onWork={() => setSsmsWork(true)} onEvidence={setStatisticsEvidence} />
+        <PlanStatisticsLinks model={correlation} restored={ssmsRestored} onLink={setCorrelationLink}>
+          {integratedBlocks.map((block, index) => <PreviewBlock key={index} block={block} />)}
+        </PlanStatisticsLinks>
         {ssms && <div className="report-link">
           <p>{ssmsRestored ? '프로젝트에서 복원한 SSMS 집계 · 원본 메시지 없이 저장된 수치' :
             '대표 측정값 · 사용자가 선택한 SSMS 집계'}</p>

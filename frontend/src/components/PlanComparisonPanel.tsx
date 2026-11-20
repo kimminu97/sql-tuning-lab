@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { analyzePlan, type PlanOperator, type PlanStatement, type QueryPlan } from '../api/executionPlanApi';
 import { comparePlanFiles, PlanComparisonError, type ComparisonSide, type PlanComparisonResult } from '../api/planComparisonApi';
 import { ExecutionPlanGraph } from './ExecutionPlanGraph';
@@ -8,24 +8,48 @@ import { planStatementLabel } from './SqlPlanLinkPanel';
 import { matchOperators, missingIndexChange, operatorStructureRows } from './operatorMatching';
 import { OperatorMatchingPanel } from './OperatorMatchingPanel';
 import { reportFromComparison, reportWaitingForStatements, type ComparisonReport, type OperatorPair } from '../report/reportSources';
+import { planEvidence, type PlanEvidence, type SideMap } from '../statistics/planStatistics';
 
 const sideLabels = { before: '튜닝 전', after: '튜닝 후' };
 const sides = ['before', 'after'] as const;
-type Upload = { name: string; status: string; snapshot?: Blob; error?: string };
+type Upload = { name: string; status: string; snapshot?: Blob; identity?: object; fallback?: PlanEvidence | null; error?: string };
 type Outcome = { before: Blob; after: Blob; result?: PlanComparisonResult; error?: string; side?: ComparisonSide | null };
 
 type PublishReport = (report: ComparisonReport | null) => void;
+type PublishEvidence = (plans: SideMap<PlanEvidence | null>) => void;
+type FileIdentities = SideMap<object | undefined>;
 
-export function PlanComparisonPanel({ onReport, onInputChange }: {
+export function PlanComparisonPanel({ onReport, onInputChange, onEvidence }: {
   onReport?: PublishReport;
   onInputChange?: () => void;
+  onEvidence?: PublishEvidence;
 } = {}) {
   const [uploads, setUploads] = useState<Record<ComparisonSide, Upload | null>>({ before: null, after: null });
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const pending = useRef<Partial<Record<ComparisonSide, AbortController>>>({});
+  const lastEvidence = useRef<SideMap<PlanEvidence | null>>({ before: null, after: null });
   const before = uploads.before?.snapshot;
   const after = uploads.after?.snapshot;
   const current = outcome?.before === before && outcome?.after === after ? outcome : null;
+  const files = useMemo(() => ({ before: uploads.before?.identity, after: uploads.after?.identity }),
+    [uploads.before?.identity, uploads.after?.identity]);
+  const publish = useCallback<PublishEvidence>(plans => {
+    if (plans.before === lastEvidence.current.before && plans.after === lastEvidence.current.after) return;
+    lastEvidence.current = plans;
+    onEvidence?.(plans);
+  }, [onEvidence]);
+
+  useLayoutEffect(() => {
+    if (current?.result || !onEvidence) return;
+    const independent = (side: ComparisonSide) => {
+      const input = uploads[side];
+      if (!input?.identity) return null;
+      const selected = lastEvidence.current[side];
+      if (selected?.file === input.identity) return selected;
+      return input.fallback ?? null;
+    };
+    publish({ before: independent('before'), after: independent('after') });
+  }, [current?.result, onEvidence, publish, uploads]);
 
   useEffect(() => () => {
     for (const side of sides) pending.current[side]?.abort();
@@ -60,7 +84,10 @@ export function PlanComparisonPanel({ onReport, onInputChange }: {
     update({ name: file.name, status: '파일 확인 중' });
     try {
       const analyzed = await analyzePlan(file, controller.signal);
-      update({ name: file.name, status: '유효한 Showplan', snapshot: analyzed.snapshot });
+      const identity = {};
+      const first = onEvidence ? analyzed.result?.statements[0] : undefined;
+      update({ name: file.name, status: '유효한 Showplan', snapshot: analyzed.snapshot, identity,
+        fallback: onEvidence ? planEvidence(identity, first, first?.queryPlans?.[0]) : null });
     } catch (error) {
       update({ name: file.name, status: '파일 확인 실패',
         error: error instanceof Error ? error.message : '파일을 읽을 수 없습니다.' });
@@ -69,7 +96,7 @@ export function PlanComparisonPanel({ onReport, onInputChange }: {
 
   return (
     <section className="panel plan-compare-panel" aria-labelledby="comparison-heading">
-      <header className="panel-header"><h2 id="comparison-heading">실행계획 비교</h2></header>
+      <header className="panel-header"><h2 id="comparison-heading" tabIndex={-1}>실행계획 비교</h2></header>
       <div className="analysis-body">
         <div className="compare-sides">
           {sides.map(side => {
@@ -93,7 +120,8 @@ export function PlanComparisonPanel({ onReport, onInputChange }: {
         {current?.error && <p role="alert" className="error">
           {current.side ? sideLabels[current.side] + ' · ' : ''}{current.error}
         </p>}
-        {current?.result && <ComparisonSelection result={current.result} onReport={onReport} />}
+        {current?.result && <ComparisonSelection result={current.result} onReport={onReport} files={files}
+          initialEvidence={lastEvidence.current} onEvidence={onEvidence ? publish : undefined} />}
       </div>
     </section>
   );
@@ -106,10 +134,19 @@ const matchReasons: Record<string, string> = {
   'different-text': '양쪽에서 유일하게 일치하는 문장 텍스트를 찾지 못했습니다.',
 };
 
-function ComparisonSelection({ result, onReport }: { result: PlanComparisonResult; onReport?: PublishReport }) {
+function ComparisonSelection({ result, onReport, files, onEvidence, initialEvidence }: {
+  result: PlanComparisonResult; onReport?: PublishReport; files: FileIdentities; onEvidence?: PublishEvidence;
+  initialEvidence: SideMap<PlanEvidence | null>;
+}) {
   const beforeStatements = result.beforePlanSummary.statements;
   const afterStatements = result.afterPlanSummary.statements;
-  const [beforeKey, setBeforeKey] = useState(beforeStatements[0]?.statementKey ?? '');
+  const [initial] = useState(initialEvidence);
+  const [beforeKey, setBeforeKey] = useState(() => {
+    const previous = initial.before;
+    if (previous?.statementKey && previous.file === files.before &&
+      beforeStatements.some(statement => statement.statementKey === previous.statementKey)) return previous.statementKey;
+    return beforeStatements[0]?.statementKey ?? '';
+  });
   const [manualAfterKey, setManualAfterKey] = useState<string | null>(null);
   const match = result.statementMatches.find(item => item.beforeStatementKey === beforeKey);
   const afterKey = manualAfterKey ?? (match?.status === 'automatic' ? match.afterStatementKey : null) ?? '';
@@ -120,6 +157,12 @@ function ComparisonSelection({ result, onReport }: { result: PlanComparisonResul
   useLayoutEffect(() => {
     if (waitingReport) onReport?.(waitingReport);
   }, [onReport, waitingReport]);
+  useLayoutEffect(() => {
+    if (!before || !after) onEvidence?.({
+      before: planEvidence(files.before, before, before?.queryPlans?.[0]),
+      after: planEvidence(files.after, after, after?.queryPlans?.[0]),
+    });
+  }, [before, after, files, onEvidence]);
   return (
     <div className="compare-result">
       <h3>비교 문장</h3>
@@ -143,7 +186,7 @@ function ComparisonSelection({ result, onReport }: { result: PlanComparisonResul
           ? `${matchReasons[match.reason] ?? '자동 대응 후보가 없습니다.'} 전후 문장을 선택하세요.`
           : '전후 문장을 선택하세요.'}</p>
       {before && after && <ComparedStatements key={JSON.stringify([beforeKey, afterKey])} before={before} after={after}
-        manual={manualAfterKey !== null} onReport={onReport} />}
+        manual={manualAfterKey !== null} onReport={onReport} files={files} onEvidence={onEvidence} initialEvidence={initial} />}
       <details>
         <summary>비교 해석 범위</summary>
         <ul>{result.comparisonLimitations.map(limit => <li key={limit}>{limit}</li>)}</ul>
@@ -173,15 +216,32 @@ function indexedOperators(statement: PlanStatement) {
   return new Map(statement.operators.flatMap(op => op.operatorKey ? [[op.operatorKey, op] as const] : []));
 }
 
-function ComparedStatements({ before, after, manual, onReport }: {
+function initialQuery(statement: PlanStatement, file: object | undefined, previous: PlanEvidence | null) {
+  if (previous && previous.file === file && previous.statementKey === statement.statementKey) {
+    const selected = statement.queryPlans?.find(plan => plan.planKey === previous.planKey);
+    if (selected) return selected;
+  }
+  return statement.queryPlans?.[0];
+}
+
+function initialOperator(statement: PlanStatement, query: QueryPlan | undefined, previous: PlanEvidence | null) {
+  if (!previous || previous.statementKey !== statement.statementKey) return null;
+  const key = previous.operator?.key;
+  return key && query?.operatorKeys.includes(key) ? statement.operators.find(op => op.operatorKey === key) ?? null : null;
+}
+
+function ComparedStatements({ before, after, manual, onReport, files, onEvidence, initialEvidence }: {
   before: PlanStatement; after: PlanStatement; manual: boolean; onReport?: PublishReport;
+  files: FileIdentities; onEvidence?: PublishEvidence; initialEvidence: SideMap<PlanEvidence | null>;
 }) {
   const metrics = useMemo(() => statementMetrics(before, after), [before, after]);
   const indexChange = useMemo(() => missingIndexChange(before.missingIndexes, after.missingIndexes), [before, after]);
-  const [beforeNode, setBeforeNode] = useState<PlanOperator | null>(null);
-  const [afterNode, setAfterNode] = useState<PlanOperator | null>(null);
-  const [beforeQuery, setBeforeQuery] = useState(before.queryPlans?.[0]);
-  const [afterQuery, setAfterQuery] = useState(after.queryPlans?.[0]);
+  const [beforeQuery, setBeforeQuery] = useState(() => initialQuery(before, files.before, initialEvidence.before));
+  const [afterQuery, setAfterQuery] = useState(() => initialQuery(after, files.after, initialEvidence.after));
+  const [beforeNode, setBeforeNode] = useState(() => initialEvidence.before?.file === files.before
+    ? initialOperator(before, beforeQuery, initialEvidence.before) : null);
+  const [afterNode, setAfterNode] = useState(() => initialEvidence.after?.file === files.after
+    ? initialOperator(after, afterQuery, initialEvidence.after) : null);
   const [confirmed, setConfirmed] = useState<OperatorPair[]>([]);
   const leftOperators = useMemo(() => indexedOperators(before), [before]);
   const rightOperators = useMemo(() => indexedOperators(after), [after]);
@@ -194,6 +254,13 @@ function ComparedStatements({ before, after, manual, onReport }: {
     ? operatorStructureRows(beforeNode, afterNode, leftOperators, rightOperators) : [],
   [beforeNode, afterNode, leftOperators, rightOperators]);
   const reportScope = useMemo(() => ({}), [before, after, manual, beforeQuery, afterQuery]);
+  const beforeEvidence = useMemo(() => onEvidence ? planEvidence(files.before, before, beforeQuery, beforeNode) : null,
+    [onEvidence, files.before, before, beforeQuery, beforeNode]);
+  const afterEvidence = useMemo(() => onEvidence ? planEvidence(files.after, after, afterQuery, afterNode) : null,
+    [onEvidence, files.after, after, afterQuery, afterNode]);
+  useLayoutEffect(() => {
+    onEvidence?.({ before: beforeEvidence, after: afterEvidence });
+  }, [onEvidence, beforeEvidence, afterEvidence]);
   const report = useMemo(() => onReport ? reportFromComparison({ scope: reportScope, before, after, manual,
     beforePlan: beforeQuery, afterPlan: afterQuery, metrics, indexChange, matches, confirmed,
     selected: beforeNode && afterNode ? { before: beforeNode, after: afterNode } : undefined,
@@ -273,19 +340,21 @@ function PlanGraphSide({ side, statement, query, operators, selected, onQuery, o
   onQuery: (query: QueryPlan | undefined) => void; onOperator: (op: PlanOperator | null) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const queryId = useId();
   const label = sideLabels[side];
   return (
     <section aria-label={`${label} 계획 탐색`}>
       <h4>{label} 계획</h4>
       {query ? <>
-        <label>{label} QueryPlan 선택 <select value={query.planKey} onChange={event => {
+        <label htmlFor={queryId}>{label} QueryPlan 선택</label>
+        <select id={queryId} value={query.planKey} onChange={event => {
           onQuery(statement.queryPlans?.find(plan => plan.planKey === event.target.value));
           onOperator(null);
         }}>
           {statement.queryPlans?.map(plan => <option value={plan.planKey} key={plan.planKey}>
             계획 {plan.planIndex}{plan.operationType ? ` · ${plan.operationType}` : ''}
           </option>)}
-        </select></label>
+        </select>
         <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}>
           {label} 그래프 {open ? '닫기' : '열기'}
         </button>

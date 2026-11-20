@@ -167,7 +167,15 @@ export async function measureLargePlan(page, _context, t) {
       const graphStart = performance.now();
       open('튜닝 전 그래프 열기'); open('튜닝 후 그래프 열기');
       await frame();
-      return {compareReady,matching,graphs:performance.now()-graphStart};
+      const graphs = performance.now()-graphStart;
+      const summary = document.querySelector('.correlation-panel > summary');
+      const integrationStart = performance.now();
+      summary.click();
+      await frame();
+      const integration = performance.now()-integrationStart;
+      if (!summary.parentElement.innerText.includes('문장 RelOp 수')) throw new Error('No integrated 500-node summary.');
+      summary.click();
+      return {compareReady,matching,graphs,integration};
     },{module,data});
     for (const side of ['전','후']) assert.equal(await graph(compare(page).getByRole('region',{name:'튜닝 '+side+' 계획 탐색'}))
       .getByRole('button').count(),500);

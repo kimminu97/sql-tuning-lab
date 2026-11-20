@@ -33,7 +33,8 @@ export function measurementLink(scope: object, linked: object | null): Measureme
 }
 
 export function buildReport(draft: DraftIdentity, sources: ReportSources, measurements: Measurements,
-  observed: ReturnType<typeof evaluateMeasurements>, association: MeasurementLink, ssms?: ReportSsms): ReportDocument {
+  observed: ReturnType<typeof evaluateMeasurements>, association: MeasurementLink, ssms?: ReportSsms,
+  correlation?: ReportBlock[]): ReportDocument {
   const sql = reportFromSql(sources.analysis);
   const plan = reportFromPlan(sources.plan);
   const included = [sources.analysis ? 'SQL 정적 분석' : '', sources.plan ? '실행계획 파일' : '',
@@ -76,6 +77,7 @@ export function buildReport(draft: DraftIdentity, sources: ReportSources, measur
         title: ssms.restored && ssms.association !== 'linked' ? '이전 SSMS 측정 기록 · 프로젝트에서 복원됨' : '대표 측정값 · SSMS 반복 측정',
         blocks: ssmsReportBlocks(ssms.summary, linkLabels[ssms.association]),
       }] : []),
+      ...(correlation ? [{ title: '실행계획과 SSMS 통합 분석', blocks: correlation }] : []),
       { title: '사용자가 입력한 실측 성능', blocks: [
         textBlock(observed.hasValues ? linkLabels[association] : noData),
         ...(ssms && observed.hasValues ? [textBlock('출처 · 사용자 직접 입력 기록을 별도로 보존했습니다.')] : []),

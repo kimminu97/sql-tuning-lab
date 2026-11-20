@@ -199,6 +199,9 @@ button:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
 .ssms-panel :is(fieldset, .plan-table-scroll, input[type="file"]) { min-width: 0; max-width: 100%; }
 .ssms-panel .ssms-object { min-width: 10rem; max-width: 16rem; overflow-wrap: anywhere; }
 .ssms-panel .report-actions { align-items: center; }
+.correlation-panel section { display: grid; min-width: 0; gap: .65rem; }
+.correlation-panel fieldset { min-width: 0; }
+.correlation-panel a { color: #a9eadb; text-decoration: underline; }
 .report-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .report-actions button:not(.analyze) {
   padding: .4rem .65rem; border: 1px solid #639b91; border-radius: .4rem; cursor: pointer;
