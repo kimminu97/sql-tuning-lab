@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { analyzePlan, type PlanResult, type PlanStatement } from '../api/executionPlanApi';
-import { ExecutionPlanGraph } from './ExecutionPlanGraph';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { analyzePlan, type PlanDiagnostic, type PlanResult, type PlanStatement } from '../api/executionPlanApi';
+import { ExecutionPlanGraph, maxGraphNodes } from './ExecutionPlanGraph';
 import { ExecutionPlanTree, OperatorDetails, missing, operatorName } from './ExecutionPlanTree';
+import { PlanDiagnosticsPanel } from './PlanDiagnosticsPanel';
 import type { PlanUpload, ReviewedOperator } from '../useSqlPlanLinks';
 
 const runtimeLabels = { present: '런타임 카운터 포함', absent: '런타임 정보 없음', unknown: '계획 구분 불가' };
@@ -10,11 +11,14 @@ type ViewMode = 'list' | 'tree' | 'graph';
 type PlanNavigation = { planStatementKey: string };
 type ReviewProps = { reviewed?: ReviewedOperator; onReview?: (review: ReviewedOperator) => void };
 
-function StatementDetails({ statement, mode, setMode, reviewed, onReview }: {
+function StatementDetails({ statement, mode, setMode, reviewed, onReview, target }: {
   statement: PlanStatement; mode: ViewMode; setMode: (mode: ViewMode) => void;
+  target: PlanDiagnostic | null;
 } & ReviewProps) {
   const [selectedPlan, setSelectedPlan] = useState(0);
   const [page, setPage] = useState(0);
+  const [selectedOperator, setSelectedOperator] = useState<string | undefined>();
+  const heading = useRef<HTMLHeadingElement>(null);
   const plan = statement.queryPlans?.[selectedPlan];
   const operatorsByKey = useMemo(() => new Map(
     statement.operators.flatMap(op => op.operatorKey ? [[op.operatorKey, op] as const] : []),
@@ -33,6 +37,19 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview }: {
     onMark: (operatorKey: string) => onReview({ planStatementKey: statementKey, planKey: plan.planKey, operatorKey }),
   } : undefined;
   const start = page * pageSize;
+  useLayoutEffect(() => {
+    if (!target || !target.operatorKey) return;
+    const index = statement.queryPlans?.findIndex(query => query.planKey === target.planKey) ?? -1;
+    if (index < 0) return;
+    const query = statement.queryPlans![index];
+    const position = query.operatorKeys.indexOf(target.operatorKey);
+    if (position < 0) return;
+    setSelectedPlan(index);
+    setSelectedOperator(target.operatorKey);
+    setPage(Math.floor(position / pageSize));
+    setMode(query.operatorKeys.length <= maxGraphNodes ? 'graph' : 'list');
+    heading.current?.focus();
+  }, [statement, target, setMode]);
   return (
     <>
       <p>{statement.elementType} · XML StatementId {statement.xmlStatementId ?? missing}
@@ -41,6 +58,7 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview }: {
         <label>QueryPlan 선택 <select value={selectedPlan} onChange={event => {
           setSelectedPlan(Number(event.target.value));
           setPage(0);
+          setSelectedOperator(undefined);
         }}>
           {statement.queryPlans.map((query, index) => (
             <option key={query.planKey} value={index}>
@@ -50,7 +68,7 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview }: {
           ))}
         </select></label>
       )}
-      <h3>연산자 ({operators.length})</h3>
+      <h3 ref={heading} tabIndex={-1}>연산자 ({operators.length})</h3>
       {plan && <div className="plan-view-modes" role="group" aria-label="연산자 보기">
         <button type="button" aria-pressed={showList} onClick={() => setMode('list')}>목록 보기</button>
         {hasTree && <button type="button" aria-pressed={showTree} onClick={() => setMode('tree')}>계층 보기</button>}
@@ -59,7 +77,8 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview }: {
       {showList && operators.length === 0 && <p>선택한 범위에 표시할 연산자가 없습니다.</p>}
       {review && <p>검토 연산자는 사용자가 직접 지정합니다. 문장 연결은 진단과 연산자의 원인을 판단하지 않습니다.</p>}
       {showTree && plan && <ExecutionPlanTree key={plan.planKey} plan={plan} operators={operatorsByKey} review={review} />}
-      {showGraph && <ExecutionPlanGraph key={plan.planKey} plan={plan} operators={operatorsByKey} review={review} />}
+      {showGraph && <ExecutionPlanGraph key={plan.planKey} plan={plan} operators={operatorsByKey} review={review}
+        selectedOperatorKey={selectedOperator} onSelectOperator={op => setSelectedOperator(op.operatorKey)} />}
       {showList && operators.length > 0 && (
         <div className="plan-table-scroll" tabIndex={0} aria-label="연산자 표">
           <table>
@@ -67,11 +86,12 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview }: {
             <thead><tr><th>NodeId</th><th>연산자</th><th>예상 행/회</th><th>실제 행 합계</th>
               <th>작업자 실행 횟수 합계</th><th>추정 하위 트리 비용</th><th>상세</th></tr></thead>
             <tbody>{operators.slice(start, start + pageSize).map((op, index) => (
-              <tr key={op.operatorKey ?? start + index}>
+              <tr key={op.operatorKey ?? start + index}
+                aria-current={selectedOperator !== undefined && op.operatorKey === selectedOperator ? 'true' : undefined}>
                 <td>{op.nodeId ?? missing}</td><td>{operatorName(op)}</td>
                 <td>{op.estimateRows ?? missing}</td><td>{op.actualRows ?? missing}</td>
                 <td>{op.actualExecutions ?? missing}</td><td>{op.estimatedTotalSubtreeCost ?? missing}</td>
-                <td><details>
+                <td><details open={selectedOperator !== undefined && op.operatorKey === selectedOperator ? true : undefined}>
                   <summary>{op.reviewCardinality ? '행 수 차이 검토' : '상세 보기'}</summary>
                   <OperatorDetails op={op} review={review} />
                 </details></td>
@@ -104,6 +124,8 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview }: {
 function PlanSummary({ result, navigation, reviewed, onReview }: { result: PlanResult; navigation?: PlanNavigation | null } & ReviewProps) {
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<ViewMode>('list');
+  const [target, setTarget] = useState<PlanDiagnostic | null>(null);
+  const statementPicker = useRef<HTMLSelectElement>(null);
   const statement = result.statements[selected];
   const info = result.planInformation;
   useEffect(() => {
@@ -112,21 +134,36 @@ function PlanSummary({ result, navigation, reviewed, onReview }: { result: PlanR
     if (index >= 0) {
       setSelected(index);
       setMode('graph');
+      setTarget(null);
     }
   }, [navigation, result]);
+  function openDiagnostic(diagnostic: PlanDiagnostic) {
+    const index = result.statements.findIndex(item => item.statementKey === diagnostic.statementKey);
+    if (index < 0) return;
+    setSelected(index);
+    setTarget(diagnostic.operatorKey ? { ...diagnostic } : null);
+    if (!diagnostic.operatorKey) {
+      setMode('list');
+      statementPicker.current?.focus();
+    }
+  }
   return (
     <div className="plan-result">
       <h3>계획 요약</h3>
       <p>{runtimeLabels[info.runtimeStatus]} · 문장 {result.statements.length}개 · 연산자 {result.statements.reduce((n, s) => n + s.operators.length, 0)}개</p>
       <p>Showplan 버전 {info.version ?? missing} · 빌드 {info.build ?? missing}</p>
+      <PlanDiagnosticsPanel result={result} onNavigate={openDiagnostic} />
       {result.statements.length === 0 && <p>지원하는 문장 요소를 찾을 수 없습니다.</p>}
       {statement && <>
-        <label>문장 선택 <select value={selected} onChange={event => setSelected(Number(event.target.value))}>
+        <label>문장 선택 <select ref={statementPicker} value={selected} onChange={event => {
+          setSelected(Number(event.target.value));
+          setTarget(null);
+        }}>
           {result.statements.map((s, index) => <option key={s.id} value={index}>
             배치 {s.batch} · 문장 {s.id} · {s.statementType ?? s.elementType}
           </option>)}
         </select></label>
-        <StatementDetails key={statement.id} statement={statement} mode={mode} setMode={setMode}
+        <StatementDetails key={statement.id} statement={statement} mode={mode} setMode={setMode} target={target}
           reviewed={reviewed}
           onReview={navigation && statement.statementKey === navigation.planStatementKey ? onReview : undefined} />
       </>}

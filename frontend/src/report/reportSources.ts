@@ -1,6 +1,7 @@
 
 import type { PlanOperator, PlanResult, PlanStatement, QueryPlan } from '../api/executionPlanApi';
 import type { AnalysisResult } from '../types/analysis';
+import { cardinalityHoldLabels, comparePlanDiagnostics, planRuleIds, planRuleNames, summarizePlanDiagnostics } from '../planDiagnostics';
 import type { MatchRow } from '../components/operatorMatching';
 import type { ComparisonRow, operatorMetrics, statementMetrics } from '../components/planComparisonMetrics';
 import { compareCounts, countNames as counts, physicalTypes as allowedPhysical, snapshotRuntime, warningKinds as allowedWarnings,
@@ -34,6 +35,7 @@ const runtimeLimits = new Set([
   '직렬 단일 작업자로 확인할 수 없음', '실행 횟수 0', 'Nested Loops 내부 입력 또는 스칼라 하위 쿼리',
   '재바인드 또는 되감기가 있는 실행', '반복 실행의 비교 기준 불명확', '기록된 스캔 종료 횟수가 실행 횟수보다 적음',
   '양수 예상 행 수 미기록', '비교 비율 계산 범위 초과',
+  ...Object.values(cardinalityHoldLabels),
 ]);
 
 function allowed(value: string | null, names: ReadonlySet<string>) {
@@ -99,6 +101,11 @@ export function reportFromPlan(plan: PlanResult | null): ReportSource {
     : plan.planInformation.runtimeStatus === 'absent' ? '작업자 카운터 기록 없음' : '확인 불가';
   const opCounts = counts(ops.map(operator => allowed(operator.physicalOp, physicalTypes)));
   const warningCounts = counts(warnings.map(warning => allowed(warning.kind, warningKinds)));
+  const diagnostics = summarizePlanDiagnostics(plan.statements);
+  const scoped = plan.statements.filter(statement => statement.diagnostics?.length).map(statement => {
+    const item = summarizePlanDiagnostics([statement]);
+    return [statementName(statement), ...planRuleIds.map(rule => String(item.count[rule])), item.evidence.join(' · ')];
+  });
   return {
     facts: [
       textBlock('파일 분석됨 · 문장 ' + plan.statements.length + '개 · RelOp ' + ops.length + '개 · ' + runtime),
@@ -106,9 +113,27 @@ export function reportFromPlan(plan: PlanResult | null): ReportSource {
       textBlock('XML 경고 ' + warnings.length + '건 · Missing Index 기록 ' + indexes + '건'),
       ...(opCounts.size ? [tableBlock('물리 연산자', ['유형', '개수'], [...opCounts].map(([name, count]) => [name, String(count)]))] : []),
       ...(warningCounts.size ? [tableBlock('XML 경고', ['유형', '개수'], [...warningCounts].map(([name, count]) => [name, String(count)]))] : []),
+      ...(diagnostics.available ? [
+        tableBlock('계획 진단 요약', ['규칙', '검토 대상', '건수', '성능 영향'], planRuleIds.map(rule =>
+          [rule, planRuleNames[rule], String(diagnostics.count[rule]), '미측정'])),
+        textBlock('행 수 비교 보류 ' + diagnostics.held + '개' + (diagnostics.held
+          ? ' · ' + diagnostics.holds.map(([code, count]) => cardinalityHoldLabels[code] + ' ' + count + '개').join(', ') : '')),
+        ...(scoped.length ? [tableBlock('계획 진단이 기록된 문장', ['문장', ...planRuleIds, '근거 유형'], scoped)] : []),
+      ] : []),
     ],
-    review: indexes ? ['Missing Index 기록의 기존 인덱스와 중복 및 쓰기 비용을 확인하세요.'] : [],
+    review: [...(indexes ? ['Missing Index 기록의 기존 인덱스와 중복 및 쓰기 비용을 확인하세요.'] : []),
+      ...planDiagnosticReview(diagnostics.count)],
   };
+}
+
+const planRecommendations = {
+  PLAN001: 'PLAN001 · 실제 자료형과 Collation, Seek Predicate 및 CPU·IO를 같은 실행 조건에서 대조하세요.',
+  PLAN002: 'PLAN002 · 같은 RelOp의 Memory Grant·사용량, 행 수와 tempdb 부하를 확인하세요.',
+  PLAN003: 'PLAN003 · 비교 기준과 통계·입력 분포, 파라미터 및 Predicate를 확인하세요.',
+};
+
+function planDiagnosticReview(count: Record<keyof typeof planRecommendations, number>) {
+  return planRuleIds.filter(rule => count[rule] > 0).map(rule => planRecommendations[rule]);
 }
 
 function statementName(statement?: PlanStatement) {
@@ -152,12 +177,15 @@ export function reportFromComparison(input: {
   const warningRows = countDiff(before.warnings.map(warning => allowed(warning.kind, warningKinds)),
     after.warnings.map(warning => allowed(warning.kind, warningKinds)));
   const matchCounts = counts(matches?.map(match => match.status) ?? []);
+  const diagnostics = comparePlanDiagnostics(before, after);
   const snapshot: ComparisonSnapshot = {
     mode: manual ? 'manual' : 'automatic', operators: comparedPhysical,
     costs: { before: before.estimatedCost, after: after.estimatedCost },
     matches: matches === null ? null : { candidates: matchCounts.get('candidate') ?? 0, uncertain: matchCounts.get('uncertain') ?? 0,
       beforeOnly: matchCounts.get('before-only') ?? 0, afterOnly: matchCounts.get('after-only') ?? 0, confirmed: confirmed.length },
     runtime: snapshotRuntime(operatorComparison?.basis),
+    ...(diagnostics.left.available && diagnostics.right.available ? { diagnostics: diagnostics.rules.map(row =>
+      ({ name: row.rule, before: row.before!, after: row.after! })) } : {}),
   };
   const facts: ReportBlock[] = [
     textBlock('튜닝 전 ' + statementName(before) + ' / 튜닝 후 ' + statementName(after)),
@@ -168,6 +196,14 @@ export function reportFromComparison(input: {
     ...(physicalRows.length ? [tableBlock('물리 연산자 유형별 변화', changeHeaders, physicalRows)] : []),
     ...(logicalRows.length ? [tableBlock('논리 연산자 유형별 변화', changeHeaders, logicalRows)] : []),
     ...(warningRows.length ? [tableBlock('XML 경고 유형별 변화', changeHeaders, warningRows)] : []),
+    ...(diagnostics.left.available || diagnostics.right.available ? [
+      tableBlock('전후 계획 진단 기록', ['규칙', '튜닝 전', '튜닝 후', '파일 기록 상태'],
+        diagnostics.rules.map(row => [row.rule, safeNumber(row.before), safeNumber(row.after), row.change])),
+      ...([['튜닝 전', diagnostics.left], ['튜닝 후', diagnostics.right]] as const).map(([side, item]) =>
+        textBlock(side + ' · ' + (item.available ? '런타임 ' + (item.runtime ? '기록 있음' : '기록 없음') +
+          ' · 행 수 비교 보류 ' + item.held + '개' + (item.held
+            ? ' · ' + item.holds.map(([code, count]) => cardinalityHoldLabels[code] + ' ' + count + '개').join(', ') : '') : '계획 진단 정보 없음'))),
+    ] : []),
     textBlock('선택 QueryPlan · 전 ' + safeNumber(beforePlan?.planIndex) + ' / 후 ' + safeNumber(afterPlan?.planIndex)),
     textBlock(matches === null ? '구조적 대응 후보 계산 보류 · 비교 가능한 QueryPlan 구조 없음'
       : '구조적 대응 후보 ' + (matchCounts.get('candidate') ?? 0) + '건 · 대응 불확실 ' +
@@ -184,7 +220,8 @@ export function reportFromComparison(input: {
   }
 
   const review = ['추정 비용과 구조 변화는 성능 효과와 별도로 검토하세요.',
-    'QueryPlan CPU·경과 시간의 직접 비교는 수집 조건 미확인으로 보류합니다.'];
+    'QueryPlan CPU·경과 시간의 직접 비교는 수집 조건 미확인으로 보류합니다.',
+    ...new Set([...planDiagnosticReview(diagnostics.left.count), ...planDiagnosticReview(diagnostics.right.count)])];
   facts.push(tableBlock('Showplan의 QueryPlan 시간 기록 (ms)', changeHeaders, [
     ['CPU 시간', safeNumber(beforePlan?.timeStats?.cpuTimeMs), safeNumber(afterPlan?.timeStats?.cpuTimeMs), '비교 보류'],
     ['경과 시간', safeNumber(beforePlan?.timeStats?.elapsedTimeMs), safeNumber(afterPlan?.timeStats?.elapsedTimeMs), '비교 보류'],

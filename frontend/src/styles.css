@@ -63,6 +63,13 @@ button:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
 .plan-result h3 { margin: 1rem 0 .4rem; color: #f0f4f8; font-weight: 700; }
 .plan-result label { display: block; margin: .7rem 0; }
 .plan-result li { padding: .15rem 0; }
+.plan-diagnostics { margin-block: .8rem; }
+.plan-diagnostic-list { display: grid; gap: .5rem; list-style: none; padding: 0; }
+.plan-result .plan-diagnostic-list > li { border: 1px solid #405266; border-radius: .4rem; padding: .5rem .65rem; }
+.plan-diagnostic-link { display: flex; flex-wrap: wrap; gap: .15rem .6rem; align-items: baseline; text-align: start; }
+.plan-diagnostic-link span { font-size: .85rem; }
+.plan-diagnostics dt { font-weight: 650; }
+.plan-result tr[aria-current="true"] { outline: 2px solid #73b9ad; outline-offset: -2px; }
 .plan-table-scroll { overflow-x: auto; }
 .plan-table-scroll table { width: 100%; border-collapse: collapse; }
 .plan-table-scroll td, .plan-table-scroll th { text-align: left; vertical-align: top; padding: .55rem; border-bottom: 1px solid #405266; }
@@ -121,6 +128,7 @@ button:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
 .plan-graph-label { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .plan-graph-flags { display: flex; flex-wrap: wrap; gap: .15rem .45rem; font-size: .78rem; font-weight: 650; }
 .plan-graph-flags span { color: light-dark(#694006, #ffdb9d); }
+.plan-graph-diagnostics { font-weight: 650; font-size: .75rem; }
 .plan-graph button:focus-visible { outline: 2px solid var(--graph-focus); outline-offset: 3px; z-index: 1; }
 .plan-graph .plan-selected h4 { font-weight: 650; margin-bottom: .4rem; }
 .plan-link-panel { margin-top: 1.25rem; }

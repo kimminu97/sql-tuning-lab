@@ -42,6 +42,8 @@ tmp/
 *.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/estimated-2012.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/runtime-2022.sqlplan
+!/backend/SqlTuningLab.Tests/Fixtures/Showplan/diagnostics-2012.sqlplan
+!/backend/SqlTuningLab.Tests/Fixtures/Showplan/diagnostics-2022.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/tree-2022.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/comparison-before.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/comparison-after.sqlplan

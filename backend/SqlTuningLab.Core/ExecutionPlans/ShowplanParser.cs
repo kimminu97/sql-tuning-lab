@@ -121,6 +121,9 @@ public static class ShowplanParser
             if (child.Name.Namespace != Ns) continue;
             switch (parent.Name.LocalName, child.Name.LocalName)
             {
+                case ("StmtSimple" or "StmtCond" or "StmtCursor" or "StmtReceive" or "StmtUseDb", "Warnings"):
+                    ReadWarnings(child, statement, null, null);
+                    break;
                 case ("StmtSimple" or "Condition" or "Operation", "QueryPlan"):
                     ReadQueryPlan(child, statement, token, evidence);
                     break;
@@ -152,7 +155,7 @@ public static class ShowplanParser
         statement.QueryPlans.Add(plan);
 
         foreach (var warnings in element.Elements(Ns + "Warnings"))
-            ReadWarnings(warnings, null, statement.Warnings);
+            ReadWarnings(warnings, statement, plan, null);
         foreach (var group in element.Elements(Ns + "MissingIndexes").Elements(Ns + "MissingIndexGroup"))
             foreach (var missing in group.Elements(Ns + "MissingIndex"))
                 statement.MissingIndexes.Add(new((string?)missing.Attribute("Database"),
@@ -180,19 +183,22 @@ public static class ShowplanParser
         siblings.Add(op.OperatorKey);
         plan.OperatorKeys.Add(op.OperatorKey);
         statement.Operators.Add(op);
+        PlanDiagnostics.ReadCardinality(statement, plan, op);
 
         foreach (var warning in element.Elements(Ns + "Warnings"))
         {
             var start = statement.Warnings.Count;
-            ReadWarnings(warning, op.NodeId, statement.Warnings);
+            ReadWarnings(warning, statement, plan, op);
             for (var i = start; i < statement.Warnings.Count; i++)
                 op.WarningKinds.Add(statement.Warnings[i].Kind);
         }
 
+        if (element.Element(Ns + "OutputList") is { } output)
+            ReadOperatorContent(output, statement, plan, op, token, evidence);
         foreach (var wrapper in element.Elements().Where(IsOperatorBody))
         {
             var inputIndex = 0;
-            foreach (var part in wrapper.Elements().Where(e => e.Name.Namespace == Ns))
+            foreach (var part in wrapper.Elements())
             {
                 if (part.Name == Ns + "RelOp")
                 {
@@ -201,10 +207,7 @@ public static class ShowplanParser
                     inputIndex++;
                 }
                 else
-                {
-                    foreach (var subquery in ScalarSubqueryInputs(part))
-                        ReadRelOp(subquery, statement, plan, op, true, token, evidence);
-                }
+                    ReadOperatorContent(part, statement, plan, op, token, evidence);
             }
         }
     }
@@ -222,18 +225,19 @@ public static class ShowplanParser
         or "Switch" or "TableScan" or "TableValuedFunction" or "Top" or "TopSort" or "Update" or "Union"
         or "UnionAll" or "WindowSpool" or "WindowAggregate" or "XcsScan";
 
-    private static IEnumerable<XElement> ScalarSubqueryInputs(XElement element)
+    private static void ReadOperatorContent(XElement element, PlanStatement statement, PlanQuery plan,
+        PlanOperator op, CancellationToken token, OperatorEvidencePool? evidence)
     {
         if (element.Name.Namespace != Ns || element.Name.LocalName is "RelOp" or "InternalInfo" or "QueryPlan")
-            yield break;
+            return;
 
+        if (element.Name.LocalName == "ScalarOperator") PlanDiagnostics.ReadScalar(element, statement, plan, op);
         foreach (var child in element.Elements())
         {
             if (child.Name == Ns + "RelOp" && element.Name == Ns + "Subquery" && element.Parent?.Name == Ns + "ScalarOperator")
-                yield return child;
+                ReadRelOp(child, statement, plan, op, true, token, evidence);
             else
-                foreach (var node in ScalarSubqueryInputs(child))
-                    yield return node;
+                ReadOperatorContent(child, statement, plan, op, token, evidence);
         }
     }
 
@@ -241,12 +245,20 @@ public static class ShowplanParser
         index.Elements(Ns + "ColumnGroup").Where(g => (string?)g.Attribute("Usage") == usage)
             .Elements(Ns + "Column").Attributes("Name").Select(a => a.Value).ToArray();
 
-    private static void ReadWarnings(XElement warnings, int? node, List<PlanWarning> output)
+    private static void ReadWarnings(XElement warnings, PlanStatement statement, PlanQuery? plan, PlanOperator? op)
     {
+        var output = statement.Warnings;
+        var node = op?.NodeId;
         foreach (var flag in new[] { "NoJoinPredicate", "SpatialGuess", "UnmatchedIndexes", "FullUpdateForOnlineIndexBuild" })
             if ((string?)warnings.Attribute(flag) is "true" or "1") output.Add(new(node, flag));
+        List<PlanSpillRecord>? records = null;
         foreach (var child in warnings.Elements().Where(e => e.Name.Namespace == Ns))
+        {
             output.Add(new(node, child.Name.LocalName)); // Payloads can contain expressions or literal values.
+            if (PlanDiagnostics.ReadWarning(child, statement, plan, op) is { } spill)
+                (records ??= []).Add(spill);
+        }
+        if (records is not null) PlanDiagnostics.RecordSpill(records, statement, plan, op);
     }
 
     private static PlanOperator ReadOperator(XElement op, int statement, bool isRoot, bool contextDependent)
@@ -276,34 +288,46 @@ public static class ShowplanParser
 
         var rebinds = Number(op, "EstimateRebinds");
         var rewinds = Number(op, "EstimateRewinds");
-        var limitation = true switch
+        var withoutRowGoal = Number(op, "EstimateRowsWithoutRowGoal");
+        var actualMode = counters.Length == 1 ? (string?)counters[0].Attribute("ActualExecutionMode") : null;
+        var estimatedMode = (string?)op.Attribute("EstimatedExecutionMode");
+        (string? hold, string? limitation) = true switch
         {
-            _ when counters.Length == 0 || !rows.HasValue || !executions.HasValue => "실제 행 또는 실행 횟수 미기록",
-            _ when exchange => "병렬 교환 연산자",
-            _ when !serial => "직렬 단일 작업자로 확인할 수 없음",
-            _ when executions == 0 => "실행 횟수 0",
-            _ when contextDependent => "Nested Loops 내부 입력 또는 스칼라 하위 쿼리",
+            _ when counters.Length == 0 || !rows.HasValue || !executions.HasValue =>
+                ("missing-values", "실제 행 또는 실행 횟수 미기록"),
+            _ when exchange => ("exchange", "병렬 교환 연산자"),
+            _ when !serial => ("worker-scope", "직렬 단일 작업자로 확인할 수 없음"),
+            _ when executions == 0 => ("zero-executions", "실행 횟수 0"),
+            _ when contextDependent => ("nested-context", "Nested Loops 내부 입력 또는 스칼라 하위 쿼리"),
             _ when rebinds > 0 || rewinds > 0 || Counter(counters[0], "ActualRebinds") > 0 ||
-                Counter(counters[0], "ActualRewinds") > 0 => "재바인드 또는 되감기가 있는 실행",
-            _ when executions > 1 && (!isRoot || rebinds != 0 || rewinds != 0) => "반복 실행의 비교 기준 불명확",
-            _ when endOfScans < executions => "기록된 스캔 종료 횟수가 실행 횟수보다 적음",
-            _ when !(estimate > 0) => "양수 예상 행 수 미기록",
-            _ => null
+                Counter(counters[0], "ActualRewinds") > 0 => ("rebind", "재바인드 또는 되감기가 있는 실행"),
+            _ when executions > 1 && (!isRoot || rebinds != 0 || rewinds != 0) =>
+                ("repeated-executions", "반복 실행의 비교 기준 불명확"),
+            _ when endOfScans < executions => ("scan-progress", "기록된 스캔 종료 횟수가 실행 횟수보다 적음"),
+            _ when !(estimate > 0) => ("invalid-estimate", "양수 예상 행 수 미기록"),
+            _ when withoutRowGoal.HasValue && withoutRowGoal != estimate => ("row-goal", "행 목표 적용 추정 기준 차이"),
+            _ when actualMode is not (null or "Row" or "Batch") || estimatedMode is not (null or "Row" or "Batch") ||
+                actualMode is not null && estimatedMode is not null && actualMode != estimatedMode =>
+                ("execution-mode", "추정·실제 실행 모드 비교 기준 불명확"),
+            _ => (null, null)
         };
         var ratio = limitation is null ? average / estimate : null;
         if (ratio is double value && !double.IsFinite(value))
         {
             ratio = null;
             limitation = "비교 비율 계산 범위 초과";
+            hold = "ratio-range";
         }
         return new(statement, Integer(op, "NodeId"), physical, logical, category, estimate,
             Number(op, "EstimatedTotalSubtreeCost"), counters.Length,
             rows?.ToString(CultureInfo.InvariantCulture), executions?.ToString(CultureInfo.InvariantCulture),
             Sum(counters, "ActualRowsRead")?.ToString(CultureInfo.InvariantCulture), average, ratio, ratio is >= 10 or <= 0.1)
         {
-            EstimateRowsWithoutRowGoal = Number(op, "EstimateRowsWithoutRowGoal"),
+            EstimateRowsWithoutRowGoal = withoutRowGoal,
             ActualEndOfScans = endOfScans?.ToString(CultureInfo.InvariantCulture),
             ComparisonLimitation = limitation,
+            // Preserve the legacy ratio for older excerpts and require the XSD counter for PLAN003 evidence.
+            CardinalityHoldReason = hold ?? (endOfScans.HasValue ? null : "missing-end-scans"),
             WorkerCounters = counters.Select(c => new PlanWorkerCounter(Integer(c, "Thread"), Integer(c, "BrickId"),
                 CounterText(c, "ActualRows"), CounterText(c, "ActualExecutions"),
                 CounterText(c, "ActualRowsRead"), CounterText(c, "ActualEndOfScans"))

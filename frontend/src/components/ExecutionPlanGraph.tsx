@@ -3,7 +3,7 @@ import type { PlanOperator, QueryPlan } from '../api/executionPlanApi';
 import { missing, OperatorDetails, operatorName, type OperatorReview } from './ExecutionPlanTree';
 import { layoutPlanGraph, nodeHeight, nodeWidth, preparePlanGraph, type GraphLayout } from './executionPlanGraphLayout';
 
-const maxGraphNodes = 500;
+export const maxGraphNodes = 500;
 const padding = 20;
 const zoomStep = 1.5;
 const maxZoom = 2.5;
@@ -38,8 +38,11 @@ const GraphScene = memo(function GraphScene({ layout, selected, focus }: { layou
             <span>NodeId {op.nodeId ?? missing}</span>
             <span className="plan-graph-label">예상 {op.estimateRows ?? missing} · 실제 {op.actualRows ?? missing}</span>
             {(warningCount > 0 || op.reviewCardinality) && <span className="plan-graph-flags">
-              {warningCount > 0 && <span><span aria-hidden="true">⚠ </span>경고 {warningCount}개</span>}
+              {warningCount > 0 && <span><span aria-hidden="true">⚠ </span>XML 경고 {warningCount}개</span>}
               {op.reviewCardinality && <span>행 수 차이 검토</span>}
+            </span>}
+            {!!op.planDiagnosticRules?.length && <span className="plan-graph-label plan-graph-diagnostics">
+              {op.planDiagnosticRules.join(' · ')}
             </span>}
           </button>
         );
@@ -96,6 +99,7 @@ function GraphViewport({ layout, review, selectedOperatorKey, onSelectOperator }
 
   useLayoutEffect(() => {
     if (!selectedOperatorKey || !size.width) return;
+    setFocus(selected.key);
     const left = view.x + selected.x * view.scale;
     const top = view.y + selected.y * view.scale;
     if (left < 0 || top < 0 || left + nodeWidth * view.scale > size.width ||

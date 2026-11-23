@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { statisticsLimits, statisticsWorkflow } from './statistics-workflow.mjs';
 import { checkCorrelation, checkCorrelationRace } from './correlation-workflow.mjs';
 import { conversionScale, conversionWorkflow } from './conversion-workflow.mjs';
+import { planDiagnosticsScale, planDiagnosticsWorkflow, publicPlanDiagnostics } from './plan-diagnostics-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -285,6 +286,13 @@ e2e('18 SQL007/008 ranges, shared diagnostics, plan links, exports and snapshot 
   conversionWorkflow(stack, page, t));
 e2e('19 conversion scale, responsive keyboard range and outdated API results', (page, context, t) => conversionScale(page, t),
   { width: 360, height: 850 });
+e2e('20 plan diagnostic evidence, graph navigation, SSMS and safe exports', (page, context, t) =>
+  planDiagnosticsWorkflow(stack, page, t));
+e2e('21 plan diagnostic scale, 500-node graph, fallback and stale uploads', (page, context, t) =>
+  planDiagnosticsScale(page, t), { width: 360, height: 850 });
+test('22 optional public Showplan conversion, exchange and row evidence', {
+  timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PHASE9D_PUBLIC_DIR,
+}, () => withPage(stack, page => publicPlanDiagnostics(page, process.env.SQL_TUNING_E2E_PHASE9D_PUBLIC_DIR)));
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

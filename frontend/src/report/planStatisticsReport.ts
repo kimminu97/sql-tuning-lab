@@ -1,5 +1,6 @@
 import { correlationMetricLabels, linkStatusLabels, planKindLabels, type Correlation, type PlanEvidence } from '../statistics/planStatistics';
 import { measurementSides, sideLabels, statValue, type MetricSummary } from '../statistics/ssmsMeasurements';
+import { planRuleIds } from '../planDiagnostics';
 import { tableBlock, textBlock } from './reportSources';
 
 const planValue = (value: number | string | null | undefined) => value == null ? '미기록' : String(value);
@@ -72,6 +73,11 @@ export function correlationBlocks(model: Correlation) {
           planRow('검토 연산자 작업자 기록 수', plan => plan.operator?.workers),
         ] : []),
       ]),
+      ...((before?.diagnosticCounts || after?.diagnosticCounts) ? [
+        tableBlock('Showplan XML · 선택 QueryPlan의 진단 기록', ['규칙', '튜닝 전', '튜닝 후'],
+          planRuleIds.map(rule => [rule, planValue(before?.diagnosticCounts?.[rule]), planValue(after?.diagnosticCounts?.[rule])])),
+        textBlock('계획 진단의 성능 영향은 미측정입니다. SSMS 값은 사용자가 선택한 실행 기록입니다.'),
+      ] : []),
       textBlock('Showplan 런타임 차이는 이 화면에서 보류합니다. 연산자 비교 화면에서 각 작업자와 기존 비교 기준을 확인하세요.'),
     ] : [textBlock('선택한 Showplan 자료 없음')]),
     { kind: 'list' as const, items: [

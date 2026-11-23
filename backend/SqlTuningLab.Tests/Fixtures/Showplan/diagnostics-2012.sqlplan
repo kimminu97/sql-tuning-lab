@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.2" Build="11.0.2100.60">
+  <!-- Synthetic Showplan with the legacy Spill shape. -->
+  <BatchSequence><Batch><Statements>
+    <StmtSimple StatementId="1" StatementType="SELECT" StatementText="SELECT Id FROM dbo.Sample">
+      <QueryPlan>
+        <Warnings><PlanAffectingConvert ConvertIssue="Seek Plan" Expression="CONVERT_IMPLICIT(int,@SyntheticParam,0)" /></Warnings>
+        <RelOp NodeId="0" PhysicalOp="Table Scan" LogicalOp="Table Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="1" AvgRowSize="8" EstimateCPU="0.1" EstimateIO="0.1" EstimateRebinds="0" EstimateRewinds="0">
+          <OutputList /><Warnings><SpillToTempDb SpillLevel="0" /></Warnings>
+          <TableScan Ordered="false"><Object Table="[Sample]" /></TableScan>
+        </RelOp>
+      </QueryPlan>
+    </StmtSimple>
+  </Statements></Batch></BatchSequence>
+</ShowPlanXML>

@@ -2,6 +2,7 @@
 import type { PlanResult } from '../api/executionPlanApi';
 import type { AnalysisResult } from '../types/analysis';
 import { structuralTypes } from '../components/planComparisonMetrics';
+import { planRuleIds, summarizePlanDiagnostics } from '../planDiagnostics';
 
 export const ruleIds = ['SQL001', 'SQL002', 'SQL003', 'SQL004', 'SQL005', 'SQL006', 'SQL007', 'SQL008'] as const;
 export const physicalTypes = [
@@ -29,6 +30,7 @@ export type ComparisonSnapshot = {
   costs: { before: number | null; after: number | null };
   matches: MatchCounts | null;
   runtime: { state: typeof counterStates[number]; reason: typeof holdReasons[number] | null };
+  diagnostics?: ComparedCount[];
 };
 export type AnalysisSnapshot = {
   capturedAt: string;
@@ -37,6 +39,7 @@ export type AnalysisSnapshot = {
   plan: {
     statements: number; operators: NamedCount[]; warnings: NamedCount[]; missingIndexCount: number;
     runtime: typeof runtimeStates[number]; timeRecordCount: number;
+    diagnostics?: { rules: NamedCount[]; warnings: string[]; holds: NamedCount[] };
   } | null;
   comparison: ComparisonSnapshot | null;
 };
@@ -59,6 +62,7 @@ export function captureSnapshot(analysis: AnalysisResult | null, plan: PlanResul
   }) } : null;
   if (!sql && !plan && !comparison) return null;
   const statements = plan?.statements ?? [];
+  const diagnostics = summarizePlanDiagnostics(statements);
   const named = (items: string[]) => [...countNames(items)].map(([name, count]) => ({ name, count }));
   return {
     capturedAt, applicationVersion, sql, comparison,
@@ -70,6 +74,11 @@ export function captureSnapshot(analysis: AnalysisResult | null, plan: PlanResul
       runtime: runtimeStates.includes(plan.planInformation.runtimeStatus) ? plan.planInformation.runtimeStatus : 'unknown',
       timeRecordCount: statements.flatMap(s => s.queryPlans ?? [])
         .filter(query => query.timeStats?.cpuTimeMs != null || query.timeStats?.elapsedTimeMs != null).length,
+      ...(diagnostics.available ? { diagnostics: {
+        rules: planRuleIds.map(name => ({ name, count: diagnostics.count[name] })),
+        warnings: diagnostics.warnings,
+        holds: diagnostics.holds.map(([name, count]) => ({ name, count })),
+      } } : {}),
     } : null,
   };
 }

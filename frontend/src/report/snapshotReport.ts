@@ -1,6 +1,7 @@
 
 import type { AnalysisSnapshot } from '../project/analysisSnapshot';
 import { noData, tableBlock, textBlock, type ReportBlock } from './reportSources';
+import { cardinalityHoldCodes, cardinalityHoldLabels } from '../planDiagnostics';
 
 export function snapshotBlocks(snapshot: AnalysisSnapshot, needsSources: boolean): ReportBlock[] {
   const blocks: ReportBlock[] = [
@@ -23,6 +24,16 @@ export function snapshotBlocks(snapshot: AnalysisSnapshot, needsSources: boolean
       plan.operators.map(row => [row.name, String(row.count)])));
     if (plan.warnings.length) blocks.push(tableBlock('이전 실행계획 경고', ['유형', '기록 건수'],
       plan.warnings.map(row => [row.name, String(row.count)])));
+    if (plan.diagnostics) {
+      blocks.push(tableBlock('이전 계획 진단 건수', ['규칙', '기록 건수'],
+        plan.diagnostics.rules.map(row => [row.name, String(row.count)])));
+      if (plan.diagnostics.warnings.length)
+        blocks.push(textBlock('이전 진단 XML 경고 유형 · ' + plan.diagnostics.warnings.join(' · ')));
+      if (plan.diagnostics.holds.length)
+        blocks.push(tableBlock('이전 행 수 비교 보류', ['사유', '연산자 건수'],
+          cardinalityHoldCodes.flatMap(code => plan.diagnostics?.holds.filter(row => row.name === code)
+            .map(row => [cardinalityHoldLabels[code], String(row.count)]) ?? [])));
+    }
   } else blocks.push(textBlock('이전 실행계획 · ' + noData));
   if (snapshot.comparison) {
     const cmp = snapshot.comparison;
@@ -38,6 +49,8 @@ export function snapshotBlocks(snapshot: AnalysisSnapshot, needsSources: boolean
     else blocks.push(textBlock(cmp.runtime.state === 'recorded' ? '이전 선택 연산자의 카운터 검토 기록 있음' : '이전 선택 연산자 카운터 비교 · 자료 없음'));
     if (cmp.operators.length) blocks.push(tableBlock('이전 연산자 유형별 변화', ['유형', '튜닝 전', '튜닝 후', '차이 · 후−전'],
       cmp.operators.map(row => [row.name, String(row.before), String(row.after), String(row.after - row.before)])));
+    if (cmp.diagnostics?.length) blocks.push(tableBlock('이전 전후 계획 진단', ['규칙', '튜닝 전', '튜닝 후'],
+      cmp.diagnostics.map(row => [row.name, String(row.before), String(row.after)])));
     if (cmp.matches) blocks.push(textBlock('이전 구조적 대응 후보 ' + cmp.matches.candidates + '건 · 대응 불확실 ' +
       cmp.matches.uncertain + '건 · 전용 ' + cmp.matches.beforeOnly + '건 · 신규 ' + cmp.matches.afterOnly +
       '건 · 사용자 확인 ' + cmp.matches.confirmed + '건'));

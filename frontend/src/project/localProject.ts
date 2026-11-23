@@ -4,6 +4,7 @@ import { comparisonModes, counterStates, holdReasons, operatorLabels, ruleIds, r
   type AnalysisSnapshot } from './analysisSnapshot';
 import { hasSideValues, hasSsmsValues, maxRuns, runStates, type SsmsSummary } from '../statistics/ssmsMeasurements';
 import { maxCounter, maxMessageBytes, maxRecords } from '../statistics/ssmsParser';
+import { cardinalityHoldCodes, planRuleIds, spillKinds } from '../planDiagnostics';
 
 export const projectFormat = 'sql-tuning-lab-project';
 export const projectVersion = 2;
@@ -171,14 +172,25 @@ function validateSnapshot(value: unknown) {
   if (snapshot.sql === null && snapshot.plan === null && snapshot.comparison === null) invalid();
   if (snapshot.sql !== null) validateCountRows(shape(snapshot.sql, ['diagnostics']).diagnostics, ruleIds, ['count']);
   if (snapshot.plan !== null) {
-    const plan = shape(snapshot.plan, ['statements', 'operators', 'warnings', 'missingIndexCount', 'runtime', 'timeRecordCount']);
+    const optional = Object.hasOwn(object(snapshot.plan), 'diagnostics') ? ['diagnostics'] : [];
+    const plan = shape(snapshot.plan, ['statements', 'operators', 'warnings', 'missingIndexCount', 'runtime', 'timeRecordCount', ...optional]);
     for (const key of ['statements', 'missingIndexCount', 'timeRecordCount']) countValue(plan[key]);
     enumValue(plan.runtime, runtimeStates);
     validateCountRows(plan.operators, operatorLabels, ['count']);
     validateCountRows(plan.warnings, warningLabels, ['count']);
+    if (optional.length) {
+      const details = shape(plan.diagnostics, ['rules', 'warnings', 'holds']);
+      validateCountRows(details.rules, planRuleIds, ['count']);
+      validateCountRows(details.holds, cardinalityHoldCodes, ['count']);
+      const warnings = [...spillKinds, 'PlanAffectingConvert'];
+      if (!Array.isArray(details.warnings) || details.warnings.length > warnings.length ||
+        new Set(details.warnings).size !== details.warnings.length) invalid();
+      for (const warning of details.warnings) enumValue(warning, warnings);
+    }
   }
   if (snapshot.comparison !== null) {
-    const cmp = shape(snapshot.comparison, ['mode', 'operators', 'costs', 'matches', 'runtime']);
+    const optional = Object.hasOwn(object(snapshot.comparison), 'diagnostics') ? ['diagnostics'] : [];
+    const cmp = shape(snapshot.comparison, ['mode', 'operators', 'costs', 'matches', 'runtime', ...optional]);
     const mode = enumValue(cmp.mode, comparisonModes);
     const costs = shape(cmp.costs, sides);
     for (const side of sides) optionalNumber(costs[side]);
@@ -193,7 +205,8 @@ function validateSnapshot(value: unknown) {
     if (state === 'held') enumValue(runtime.reason, holdReasons);
     else if (runtime.reason !== null) invalid();
     if (mode === 'pending' && (state !== 'not-selected' || cmp.matches !== null ||
-      costs.before !== null || costs.after !== null || (cmp.operators as unknown[]).length > 0)) invalid();
+      costs.before !== null || costs.after !== null || (cmp.operators as unknown[]).length > 0 || optional.length)) invalid();
+    if (optional.length) validateCountRows(cmp.diagnostics, planRuleIds, sides);
   }
 }
 

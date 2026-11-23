@@ -53,6 +53,16 @@ npm.cmd run dev
 
 그래프는 QueryPlan당 최대 500개 연산자를 표시합니다. 이보다 큰 계획은 목록이나 계층 보기에서 탐색할 수 있습니다. 파일 바이트는 로컬 API가 메모리에서 분석합니다. [그래프 탐색과 측정 결과](docs/phase5/execution-plan-graph-design.md) · [계층 구조와 카운터 해석](docs/phase5/execution-plan-tree-design.md) · [입력 및 보안](docs/phase4/execution-plan-design.md)
 
+### PLAN001~003 확인하기
+
+`.sqlplan`을 열고 **계획 진단**에서 XML에 기록된 경고, 표현식, 비교 가능한 런타임 통계를 확인합니다. 카드를 선택하면 해당 문장으로 이동합니다. RelOp가 있는 진단은 QueryPlan과 노드를 선택해 그래프에 강조하고, 500개를 초과하면 목록에서 해당 연산자를 엽니다. [세 규칙을 포함한 합성 계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/diagnostics-2022.sqlplan)
+
+- **PLAN001**은 `PlanAffectingConvert` 경고와 구조화된 암시적 변환 표현식을 별도 근거로 표시합니다.
+- **PLAN002**는 기록된 Spill 경고와 세부 카운터를 표시합니다. 누락은 미기록으로 표시하고 값 0은 그대로 보여 줍니다.
+- **PLAN003**은 비교 가능한 실제 평균 행 수가 추정의 10배 이상 또는 0.1배 이하인 연산자를 표시합니다. 비교에 필요한 카운터가 부족한 경우에는 보류 이유를 확인할 수 있습니다.
+
+전후 비교와 보고서에서 선택한 문장의 기록 건수 변화를 확인할 수 있습니다. SSMS 실측값은 수집 범위와 단위를 함께 검토하세요. 기록된 근거의 성능 영향은 미측정입니다. [PLAN001~003 지원 범위와 검증 절차](docs/phase9/showplan-diagnostics-design.md)
+
 ## SQL 진단과 실행계획 연결
 
 1. 편집기에 `SELECT * FROM dbo.LinkSample`을 입력하고 **SQL 분석**을 누릅니다. [문장 연결용 합성 실행계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/link-2022.sqlplan)을 엽니다.

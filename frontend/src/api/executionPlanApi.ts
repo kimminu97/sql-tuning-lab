@@ -36,6 +36,8 @@ export interface PlanOperator {
   actualEndOfScans?: string | null;
   comparisonLimitation?: string | null;
   warningKinds?: string[];
+  planDiagnosticRules?: PlanDiagnosticRule[];
+  cardinalityHoldReason?: string;
   comparisonEvidence?: OperatorComparisonEvidence;
   workerCounters?: {
     thread: number | null; brickId: number | null; actualRows: string | null;
@@ -44,6 +46,28 @@ export interface PlanOperator {
     cpuTimeMs?: string | null;
     elapsedTimeMs?: string | null;
   }[];
+}
+
+export type PlanDiagnosticRule = 'PLAN001' | 'PLAN002' | 'PLAN003';
+export interface PlanDiagnostic {
+  diagnosticId: string;
+  ruleId: PlanDiagnosticRule;
+  ruleName: string;
+  category: 'conversion' | 'spill' | 'cardinality';
+  evidenceType: 'xml-warning' | 'scalar-expression' | 'runtime-cardinality';
+  evidenceStatus: 'recorded' | 'unsupported-format' | 'comparable';
+  description: string;
+  verificationSteps: string[];
+  limitations: string[];
+  statementKey: string;
+  planKey: string | null;
+  operatorKey: string | null;
+  isPerformanceMeasured: false;
+  convertIssue?: 'Seek Plan' | 'Cardinality Estimate';
+  scalarSource?: 'convert-attribute' | 'scalar-string';
+  spillRecords?: { kind: string; counters: Record<string, string> }[];
+  cardinality?: { estimatedRowsPerExecution: number; actualRows: string;
+    actualRowsPerExecution: number; actualToEstimatedRatio: number };
 }
 
 export interface QueryPlan {
@@ -70,6 +94,8 @@ export interface PlanStatement {
   queryPlans?: QueryPlan[];
   operators: PlanOperator[];
   warnings: { nodeId: number | null; kind: string }[];
+  diagnostics?: PlanDiagnostic[];
+  cardinalityHoldCounts?: Record<string, number>;
   missingIndexes: {
     database: string | null; schema: string | null; table: string | null; estimatedImpact: number | null;
     equality: string[]; inequality: string[]; include: string[];

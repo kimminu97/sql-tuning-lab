@@ -9,6 +9,7 @@ import { matchOperators, missingIndexChange, operatorStructureRows } from './ope
 import { OperatorMatchingPanel } from './OperatorMatchingPanel';
 import { reportFromComparison, reportWaitingForStatements, type ComparisonReport, type OperatorPair } from '../report/reportSources';
 import { planEvidence, type PlanEvidence, type SideMap } from '../statistics/planStatistics';
+import { cardinalityHoldLabels, comparePlanDiagnostics } from '../planDiagnostics';
 
 const sideLabels = { before: '튜닝 전', after: '튜닝 후' };
 const sides = ['before', 'after'] as const;
@@ -235,6 +236,7 @@ function ComparedStatements({ before, after, manual, onReport, files, onEvidence
   files: FileIdentities; onEvidence?: PublishEvidence; initialEvidence: SideMap<PlanEvidence | null>;
 }) {
   const metrics = useMemo(() => statementMetrics(before, after), [before, after]);
+  const diagnostics = useMemo(() => comparePlanDiagnostics(before, after), [before, after]);
   const indexChange = useMemo(() => missingIndexChange(before.missingIndexes, after.missingIndexes), [before, after]);
   const [beforeQuery, setBeforeQuery] = useState(() => initialQuery(before, files.before, initialEvidence.before));
   const [afterQuery, setAfterQuery] = useState(() => initialQuery(after, files.after, initialEvidence.after));
@@ -273,6 +275,19 @@ function ComparedStatements({ before, after, manual, onReport, files, onEvidence
   return (
     <>
       <ComparisonTable label="문장 비교 요약" rows={metrics.overview} />
+      {(diagnostics.left.available || diagnostics.right.available) && <section aria-label="전후 계획 진단">
+        <ComparisonTable label="전후 계획 진단 기록" rows={diagnostics.rules.map(row => ({
+          label: row.rule, before: row.before, after: row.after, change: row.change,
+        }))} resultHeading="파일 기록 상태" />
+        <p>선택 문장 전체 · 진단 건수는 각 파일의 XML과 비교 가능한 카운터에서 확인한 기록입니다.</p>
+        {(['튜닝 전', '튜닝 후'] as const).map((label, index) => {
+          const side = index === 0 ? diagnostics.left : diagnostics.right;
+          return <p key={label}>{label} · {side.available ? '런타임 ' + (side.runtime ? '기록 있음' : '기록 없음') +
+            ' · 행 수 비교 보류 ' + side.held + '개' + (side.held
+              ? ' · ' + side.holds.map(([code, count]) => cardinalityHoldLabels[code] + ' ' + count + '개').join(', ') : '')
+            : '계획 진단 정보 없음'}</p>;
+        })}
+      </section>}
       <ComparisonTable label="연산자 유형별 변화" rows={metrics.structure} />
       <details>
         <summary>물리·논리 연산자, XML 경고와 Missing Index 상세</summary>

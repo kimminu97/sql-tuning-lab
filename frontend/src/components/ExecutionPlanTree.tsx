@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { PlanOperator, QueryPlan } from '../api/executionPlanApi';
+import { cardinalityHoldCodes, cardinalityHoldLabels } from '../planDiagnostics';
 
 export const missing = '미기록';
 const treePageSize = 50;
@@ -12,6 +13,7 @@ export type OperatorReview = { marked?: string; onMark: (operatorKey: string) =>
 
 export function OperatorDetails({ op, review }: { op: PlanOperator; review?: OperatorReview }) {
   const [showWorkers, setShowWorkers] = useState(false);
+  const reason = cardinalityHoldCodes.find(code => code === op.cardinalityHoldReason);
   return (
     <>
       <dl>
@@ -27,7 +29,9 @@ export function OperatorDetails({ op, review }: { op: PlanOperator; review?: Ope
         <dt>실제 평균 행/회</dt><dd>{op.actualRowsPerExecution ?? '비교 보류'}</dd>
         <dt>실제 평균 / 예상</dt><dd>{op.actualToEstimatedRatio == null ? '비교 보류' : `${op.actualToEstimatedRatio.toLocaleString('ko-KR', { maximumSignificantDigits: 4 })}배`}</dd>
         {op.comparisonLimitation && <><dt>비교 보류 이유</dt><dd>{op.comparisonLimitation}</dd></>}
+        {reason && !op.comparisonLimitation && <><dt>PLAN003 비교 보류 이유</dt><dd>{cardinalityHoldLabels[reason]}</dd></>}
         {op.warningKinds && <><dt>연산자 XML 경고</dt><dd>{op.warningKinds.join(', ') || '없음'}</dd></>}
+        {!!op.planDiagnosticRules?.length && <><dt>계획 진단</dt><dd>{op.planDiagnosticRules.join(' · ')}</dd></>}
       </dl>
       {review && op.operatorKey && <div className="plan-link-actions">
         <button type="button" aria-pressed={review.marked === op.operatorKey}

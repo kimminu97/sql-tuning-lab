@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.571" Build="16.0.1000.6">
+  <!-- Synthetic Showplan. SQL and XML markers are generated for privacy tests. -->
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementId="1" StatementType="SELECT" StatementText="SELECT 1 /* E2E_PRIVATE_PLAN_SQL CONVERT_IMPLICIT(int, @E2E_PRIVATE_PARAM, 0) */">
+          <QueryPlan>
+            <Warnings>
+              <PlanAffectingConvert ConvertIssue="Seek Plan" Expression="CONVERT_IMPLICIT(int,@E2E_PRIVATE_PARAM,0) &lt;img src=x onerror='E2E_PRIVATE_WARNING'&gt;" />
+              <PlanAffectingConvert ConvertIssue="Cardinality Estimate" Expression="E2E_PRIVATE_CARDINALITY" />
+              <SpillOccurred />
+            </Warnings>
+            <RelOp NodeId="0" PhysicalOp="Table Scan" LogicalOp="Table Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="1" AvgRowSize="8" EstimateCPU="0.1" EstimateIO="0.1" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList />
+              <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualRows="100" ActualExecutions="1" ActualEndOfScans="1" /></RunTimeInformation>
+              <TableScan Ordered="false">
+                <Object Table="[E2E_PRIVATE_PLAN_TABLE]" Index="[E2E_PRIVATE_PLAN_INDEX]" />
+                <Predicate>
+                  <ScalarOperator ScalarString="CONVERT_IMPLICIT(int,@E2E_PRIVATE_SCALAR,0)">
+                    <Convert DataType="int" Style="0" Implicit="true">
+                      <ScalarOperator><Const ConstValue="E2E_PRIVATE_PARAM_VALUE" /></ScalarOperator>
+                    </Convert>
+                  </ScalarOperator>
+                </Predicate>
+              </TableScan>
+            </RelOp>
+            <ParameterList>
+              <ColumnReference Column="@E2E_PRIVATE_BOUND_PARAM" ParameterCompiledValue="E2E_PRIVATE_COMPILED" ParameterRuntimeValue="E2E_PRIVATE_RUNTIME">
+                <ScalarOperator><Convert DataType="int" Style="0" Implicit="true"><ScalarOperator><Const ConstValue="(1)" /></ScalarOperator></Convert></ScalarOperator>
+              </ColumnReference>
+            </ParameterList>
+          </QueryPlan>
+        </StmtSimple>
+        <StmtSimple StatementId="2" StatementType="SELECT" StatementText="SELECT Id FROM dbo.Sample">
+          <QueryPlan>
+            <RelOp NodeId="0" PhysicalOp="Sort" LogicalOp="Sort" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="1" AvgRowSize="8" EstimateCPU="0.1" EstimateIO="0.1" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList />
+              <Warnings>
+                <SpillToTempDb SpillLevel="2" SpilledThreadCount="1" />
+                <SortSpillDetails GrantedMemoryKb="64" UsedMemoryKb="32" WritesToTempDb="8" ReadsFromTempDb="0" />
+              </Warnings>
+              <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualRows="1" ActualExecutions="1" ActualEndOfScans="1" /></RunTimeInformation>
+              <Sort Distinct="false">
+                <OrderBy><OrderByColumn Ascending="true"><ColumnReference Column="Id" /></OrderByColumn></OrderBy>
+                <RelOp NodeId="1" PhysicalOp="Hash Match" LogicalOp="Aggregate" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="8" EstimateCPU="0.1" EstimateIO="0.1" EstimateRebinds="0" EstimateRewinds="0">
+                  <OutputList />
+                  <Warnings><HashSpillDetails WritesToTempDb="18446744073709551615" /></Warnings>
+                  <Hash>
+                    <RelOp NodeId="2" PhysicalOp="Table Scan" LogicalOp="Table Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="8" EstimateCPU="0.1" EstimateIO="0.1" EstimateRebinds="0" EstimateRewinds="0">
+                      <OutputList /><TableScan Ordered="false"><Object Table="[Sample]" /></TableScan>
+                    </RelOp>
+                  </Hash>
+                </RelOp>
+              </Sort>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+        <StmtSimple StatementId="3" StatementType="SELECT" StatementText="SELECT 3">
+          <QueryPlan>
+            <RelOp NodeId="0" PhysicalOp="Parallelism" LogicalOp="Gather Streams" Parallel="true" EstimateRows="10" EstimatedTotalSubtreeCost="1" AvgRowSize="8" EstimateCPU="0.1" EstimateIO="0.1" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList />
+              <Warnings><SpillToTempDb SpillLevel="1" /><ExchangeSpillDetails WritesToTempDb="3" /></Warnings>
+              <RunTimeInformation>
+                <RunTimeCountersPerThread Thread="0" ActualRows="0" ActualExecutions="0" ActualEndOfScans="0" />
+                <RunTimeCountersPerThread Thread="1" ActualRows="1000" ActualExecutions="1" ActualEndOfScans="1" />
+              </RunTimeInformation>
+              <Parallelism>
+                <RelOp NodeId="1" PhysicalOp="Table Scan" LogicalOp="Table Scan" Parallel="true" EstimateRows="10" EstimatedTotalSubtreeCost="0.1" AvgRowSize="8" EstimateCPU="0.1" EstimateIO="0.1" EstimateRebinds="0" EstimateRewinds="0">
+                  <OutputList /><TableScan Ordered="false"><Object Table="[Sample]" /></TableScan>
+                </RelOp>
+              </Parallelism>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>

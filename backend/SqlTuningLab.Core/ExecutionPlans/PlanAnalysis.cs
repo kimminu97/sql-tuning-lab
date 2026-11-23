@@ -24,6 +24,8 @@ public record PlanStatement(int Id, int Batch, int? XmlStatementId, string Eleme
     public List<PlanOperator> Operators { get; } = [];
     public List<PlanWarning> Warnings { get; } = [];
     public List<MissingIndex> MissingIndexes { get; } = [];
+    public List<PlanDiagnostic> Diagnostics { get; } = [];
+    public Dictionary<string, int> CardinalityHoldCounts { get; } = [];
 }
 
 public record PlanQuery(string PlanKey, int PlanIndex, string? OperationType, int? QueryVariantId)
@@ -54,6 +56,10 @@ public record PlanOperator(int StatementId, int? NodeId, string? PhysicalOp, str
     public IReadOnlyList<PlanWorkerCounter> WorkerCounters { get; init; } = [];
     public List<string> WarningKinds { get; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CardinalityHoldReason { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? PlanDiagnosticRules { get; internal set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OperatorComparisonEvidence? ComparisonEvidence { get; init; }
 }
 
@@ -68,6 +74,25 @@ public record PlanWorkerCounter(int? Thread, int? BrickId, string? ActualRows, s
     public string? ElapsedTimeMs { get; init; }
 }
 public record PlanWarning(int? NodeId, string Kind);
+public record PlanDiagnostic(string DiagnosticId, string RuleId, string RuleName, string Category,
+    string EvidenceType, string EvidenceStatus, string Description, IReadOnlyList<string> VerificationSteps,
+    IReadOnlyList<string> Limitations, string StatementKey, string? PlanKey, string? OperatorKey)
+{
+    public bool IsPerformanceMeasured => false;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConvertIssue { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ScalarSource { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PlanSpillRecord>? SpillRecords { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PlanCardinalityEvidence? Cardinality { get; init; }
+}
+
+public record PlanSpillRecord(string Kind, IReadOnlyDictionary<string, string> Counters);
+public record PlanCardinalityEvidence(double EstimatedRowsPerExecution, string ActualRows,
+    double ActualRowsPerExecution, double ActualToEstimatedRatio);
+
 public record MissingIndex(string? Database, string? Schema, string? Table, double? EstimatedImpact,
     string[] Equality, string[] Inequality, string[] Include);
 

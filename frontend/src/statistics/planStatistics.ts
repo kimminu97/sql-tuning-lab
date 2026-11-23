@@ -1,5 +1,6 @@
 import type { PlanOperator, PlanStatement, QueryPlan } from '../api/executionPlanApi';
 import { structuralTypes } from '../components/planComparisonMetrics';
+import { planRuleIds } from '../planDiagnostics';
 import { conditionKeys, measureDifference, rateLabel } from '../report/measurements';
 import { hasSideValues, lobMetrics, measurementSides, type LobMetric, type MeasurementSide,
   type MetricSummary, type SsmsSummary } from './ssmsMeasurements';
@@ -30,6 +31,14 @@ export function planEvidence(file: object | undefined, statement?: PlanStatement
   if (!selected?.operatorKey || !keys.has(selected.operatorKey)) selected = null;
   const cpu = safeCounter(query?.timeStats?.cpuTimeMs);
   const elapsed = safeCounter(query?.timeStats?.elapsedTimeMs);
+  const diagnosticCounts = query && statement.diagnostics
+    ? { PLAN001: 0, PLAN002: 0, PLAN003: 0 } : null;
+  if (diagnosticCounts) {
+    for (const diagnosis of statement.diagnostics!) {
+      if (diagnosis.planKey === query!.planKey && planRuleIds.includes(diagnosis.ruleId))
+        diagnosticCounts[diagnosis.ruleId]++;
+    }
+  }
   return {
     file, statementKey: statement.statementKey ?? null, planKey: query?.planKey ?? null,
     batch: statement.batch, statement: statement.statementIndex ?? statement.id, plan: query?.planIndex ?? null,
@@ -37,7 +46,7 @@ export function planEvidence(file: object | undefined, statement?: PlanStatement
     warnings: statement.warnings.length, indexes: statement.missingIndexes.length,
     structure: structureLabels.map(label => ({ label, count: counts.get(label) ?? 0 })),
     runtime: operators.some(op => op.counterCount > 0) || cpu !== null || elapsed !== null,
-    cpu, elapsed,
+    cpu, elapsed, diagnosticCounts,
     operator: selected ? { key: selected.operatorKey!, nodeId: selected.nodeId, estimateRows: selected.estimateRows,
       actualRows: safeCounter(selected.actualRows), executions: safeCounter(selected.actualExecutions),
       workers: selected.counterCount } : null,
