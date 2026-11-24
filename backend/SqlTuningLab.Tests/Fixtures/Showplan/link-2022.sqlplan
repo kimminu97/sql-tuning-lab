@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.571" Build="16.0.1000.6">
+  <!-- Synthetic statement-link fixture. -->
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementId="1" StatementType="SELECT">
+          <QueryPlan>
+            <RelOp NodeId="0" PhysicalOp="Index Seek" LogicalOp="Index Seek" Parallel="false" EstimateRows="1" EstimatedTotalSubtreeCost="0.1" AvgRowSize="9" EstimateCPU="0.01" EstimateIO="0.09" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList />
+              <IndexScan Ordered="true"><Object Table="[OtherSample]" Index="[IX_OtherSample]" /></IndexScan>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+        <StmtSimple StatementId="2" StatementType="SELECT" StatementText="SELECT * FROM dbo.LinkSample">
+          <QueryPlan>
+            <RelOp NodeId="0" PhysicalOp="Table Scan" LogicalOp="Table Scan" Parallel="false" EstimateRows="20" EstimatedTotalSubtreeCost="0.1" AvgRowSize="9" EstimateCPU="0.01" EstimateIO="0.09" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList />
+              <TableScan Ordered="false"><Object Table="[LinkSample]" /></TableScan>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>

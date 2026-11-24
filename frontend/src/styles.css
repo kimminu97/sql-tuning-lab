@@ -27,8 +27,18 @@ button:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
 .sql-editor { height: clamp(19rem, 57vh, 42rem); }
 .analysis-body { min-height: 12rem; padding: 1.15rem; color: #c5d0dd; }
 .count, .finding-meta { color: #a9eadb; font-size: .85rem; }
+.finding-tools { margin-bottom: .9rem; font-size: .85rem; }
+.finding-filters, .finding-pages { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
+.finding-filters label { display: grid; gap: .3rem; }
+.finding-filters select, .finding-pages button {
+  color: #d9f7ef; background: #263645; border: 1px solid #639b91; border-radius: .35rem; padding: .35rem .55rem;
+}
+.finding-pages button[aria-disabled="true"] { opacity: .5; }
+.finding-range { display: flex; flex-wrap: wrap; gap: .75rem; margin: .6rem 0; }
+.finding-measurement { display: block; margin-top: .5rem; color: #a9eadb; font-size: .85rem; }
 .findings { display: grid; gap: .8rem; }
 .finding { border: 1px solid #405266; background: #202c39; border-radius: .6rem; padding: 1rem; }
+.finding:has(.finding-link[aria-current="true"]) { border-color: #94ebd5; }
 .finding-link { display: grid; text-align: left; width: 100%; gap: .25rem; cursor: pointer; }
 .finding-link strong { color: #f0f4f8; font-size: 1.1rem; }
 .finding-link:hover .location { text-decoration: underline; }

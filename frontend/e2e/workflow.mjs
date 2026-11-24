@@ -6,6 +6,7 @@ import { conversionScale, conversionWorkflow } from './conversion-workflow.mjs';
 import { planDiagnosticsScale, planDiagnosticsWorkflow, publicPlanDiagnostics } from './plan-diagnostics-workflow.mjs';
 import { measureDenseDiagnostics, verifyGoldenNavigation } from './validation-workflow.mjs';
 import { searchPredicateScale, searchPredicateWorkflow } from './search-predicate-workflow.mjs';
+import { findingPagesWorkflow, sharedFindingLocations } from './finding-pages-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -301,6 +302,9 @@ e2e('25 search predicate ranges, OPPO guidance, plan links and safe exports', (p
   searchPredicateWorkflow(stack, page, t));
 e2e('26 long search predicates at 360px, keyboard and outdated API results', (page, context, t) =>
   searchPredicateScale(page, t), { width: 360, height: 850 });
+e2e('27 1088 diagnostics across every page, keyboard navigation and full exports', page =>
+  findingPagesWorkflow(stack, page), { width: 360, height: 850 });
+e2e('28 shared UTF-16 finding locations, source preservation and analysis reset', sharedFindingLocations);
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

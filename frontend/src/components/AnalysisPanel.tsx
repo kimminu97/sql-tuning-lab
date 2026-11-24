@@ -1,14 +1,17 @@
-import type { ReactNode } from 'react';
-import type { AnalysisResult, Finding, SqlRange } from '../types/analysis';
-import { FindingCard } from './FindingCard';
+import { memo, type ReactNode } from 'react';
+import type { AnalysisResult, Finding } from '../types/analysis';
+import { FindingList } from './FindingList';
 
 export type AnalysisState =
   | { kind: 'idle' | 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'result'; result: AnalysisResult };
+  | { kind: 'result'; result: AnalysisResult; revision: number };
 
-export function AnalysisPanel({ state, onSelect, renderLink }: {
-  state: AnalysisState; onSelect: (range: SqlRange) => void; renderLink?: (finding: Finding) => ReactNode;
+export const AnalysisPanel = memo(function AnalysisPanel({ state, onSelect, onClear, renderLink }: {
+  state: AnalysisState;
+  onSelect: (finding: Finding) => void;
+  onClear: () => void;
+  renderLink?: (finding: Finding) => ReactNode;
 }) {
   const result = state.kind === 'result' ? state.result : null;
   return (
@@ -35,14 +38,11 @@ export function AnalysisPanel({ state, onSelect, renderLink }: {
             ))}</ul>
           </div>
         )}
-        {result && result.findings.length > 0 && (
-          <ul className="findings">{result.findings.map(finding => (
-            <FindingCard key={`${finding.ruleId}-${finding.startLine}-${finding.startColumn}`}
-              finding={finding} onSelect={() => onSelect(finding)} link={renderLink?.(finding)} />
-          ))}</ul>
-        )}
+        {state.kind === 'result' && state.result.findings.length > 0 &&
+          <FindingList key={state.revision} findings={state.result.findings}
+            onSelect={onSelect} onClear={onClear} renderLink={renderLink} />}
         {result && <p className="disclaimer">{result.disclaimer}</p>}
       </div>
     </section>
   );
-}
+});

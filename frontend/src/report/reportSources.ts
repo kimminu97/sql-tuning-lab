@@ -78,21 +78,32 @@ export function reportFromSql(analysis: AnalysisResult | null, statementLinks?: 
   const facts: string[][] = [];
   const recommendations: string[][] = [];
   const linkRows: string[][] = [];
+  const summary = new Map<string, { total: number; conditional: number; automatic: number; manual: number }>();
+  for (const finding of analysis.findings) {
+    if (!Object.hasOwn(ruleNotes, finding.ruleId)) continue;
+    let count = summary.get(finding.ruleId);
+    if (!count) {
+      count = { total: 0, conditional: 0, automatic: 0, manual: 0 };
+      summary.set(finding.ruleId, count);
+    }
+    count.total++;
+    if (finding.improvement?.suggestionType === 'conditional-sql') count.conditional++;
+    const link = finding.statementKey && statementLinks?.get(finding.statementKey);
+    if (link === 'automatic') count.automatic++;
+    if (link === 'manual') count.manual++;
+  }
   for (const rule of Object.keys(ruleNotes) as (keyof typeof ruleNotes)[]) {
-    const found = analysis.findings.filter(finding => finding.ruleId === rule);
-    if (!found.length) continue;
+    const count = summary.get(rule);
+    if (!count) continue;
     const [description, preconditions, risks, steps] = ruleNotes[rule];
-    const conditional = found.filter(finding => finding.improvement?.suggestionType === 'conditional-sql').length;
-    const guidance = found.length - conditional;
+    const { total, conditional, automatic, manual } = count;
+    const guidance = total - conditional;
     const suggestion = [conditional ? '조건부 후보 ' + conditional + '건' : '', guidance ? '검토 가이드 ' + guidance + '건' : '']
       .filter(Boolean).join(' · ');
-    facts.push([rule, description, String(found.length), '미측정']);
+    facts.push([rule, description, String(total), '미측정']);
     recommendations.push([rule, suggestion, preconditions, risks, steps]);
-    if (searchRuleIds.has(rule)) {
-      const linked = found.map(finding => finding.statementKey ? statementLinks?.get(finding.statementKey) : undefined);
-      linkRows.push([rule, String(linked.filter(kind => kind === 'automatic').length),
-        String(linked.filter(kind => kind === 'manual').length), String(linked.filter(kind => kind === undefined).length)]);
-    }
+    if (searchRuleIds.has(rule))
+      linkRows.push([rule, String(automatic), String(manual), String(total - automatic - manual)]);
   }
   return {
     facts: facts.length ? [tableBlock('SQL 진단', ['규칙', '기록된 진단', '건수', '도구 실측'], facts),

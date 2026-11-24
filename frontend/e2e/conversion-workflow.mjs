@@ -146,6 +146,8 @@ export async function conversionScale(page, t) {
     timings.push({ joins: size, chars: input.length, analysisToUiMs: Number(median(samples).toFixed(1)) });
   }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.getByRole('button', { name: '마지막 진단 페이지', exact: true }).press('Enter');
+  await page.getByText('101–122 / 122', { exact: true }).waitFor();
   const navigation = await checkSelection(page, finding(page, 'SQL007').last(), 'CAST(A.Code AS int)');
   t.diagnostic('conversion UI benchmarks ' + JSON.stringify({ timings, lastOf120HighlightMs: Number(navigation.toFixed(1)) }));
 

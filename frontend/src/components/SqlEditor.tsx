@@ -7,6 +7,7 @@ self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 
 export interface SqlEditorHandle {
   highlight: (range: SqlRange) => void;
+  clearHighlight: () => void;
 }
 
 interface Props {
@@ -32,13 +33,23 @@ export function SqlEditor({ initialSql, onChange, editorRef }: Props) {
       scrollBeyondLastLine: false,
     });
     const model = instance.getModel();
-    const subscription = instance.onDidChangeModelContent(() => onChange(instance.getValue()));
+    let highlighted: Range | null = null;
+    const subscription = instance.onDidChangeModelContent(() => {
+      highlighted = null;
+      onChange(instance.getValue());
+    });
     const handle: SqlEditorHandle = {
       highlight(range) {
         const selection = new Range(range.startLine, range.startColumn, range.endLine, range.endColumn);
-        instance.setSelection(selection);
-        instance.revealRangeInCenter(selection);
-        instance.focus();
+        highlighted = selection;
+        if (!selection.equalsRange(instance.getSelection())) instance.setSelection(selection);
+        instance.revealRangeInCenterIfOutsideViewport(selection, editor.ScrollType.Immediate);
+        if (!instance.hasTextFocus()) instance.focus();
+      },
+      clearHighlight() {
+        const selection = instance.getSelection();
+        if (selection && highlighted?.equalsRange(selection)) instance.setPosition(selection.getPosition());
+        highlighted = null;
       },
     };
     if (typeof editorRef === 'function') editorRef(handle);

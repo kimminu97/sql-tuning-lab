@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { PlanResult } from './api/executionPlanApi';
 import { matchSqlPlan, type AutomaticLink } from './api/sqlPlanLinkApi';
 import type { AnalysisResult } from './types/analysis';
@@ -45,7 +45,7 @@ export function useSqlPlanLinks(sql: string, analysis: AnalysisResult | null, up
     return () => controller.abort();
   }, [sql, analysis, upload]);
 
-  function linkFor(key: string, state = current): StatementLink {
+  const linkFor = useCallback((key: string, state = current): StatementLink => {
     const manual = state?.manual.get(key);
     if (manual) return { sqlStatementKey: key, planStatementKey: manual, status: 'manual', reason: 'manual' };
     return state?.automatic.get(key) ?? {
@@ -53,7 +53,7 @@ export function useSqlPlanLinks(sql: string, analysis: AnalysisResult | null, up
       status: state?.check === 'failed' ? 'uncertain' : 'unlinked',
       reason: state?.check === 'checking' ? 'checking' : state?.check === 'failed' ? 'check-failed' : 'no-exact-match',
     };
-  }
+  }, [current]);
 
   function setManual(key: string, planKey: string | null) {
     setSession(previous => {

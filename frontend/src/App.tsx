@@ -34,6 +34,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const [planInputs, changePlanInput] = useState(0);
   const activeRequest = useRef<AbortController | null>(null);
   const editor = useRef<SqlEditorHandle>(null);
+  const revision = useRef(0);
   const analysis = state.kind === 'result' && state.result.parseSucceeded ? state.result : null;
   const reportScope = useMemo(() => ({}),
     [sql, state.kind, analysis, upload, planInputs, comparisonReport?.scope]);
@@ -66,16 +67,19 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     if (value === null) changePlanInput(previous => previous + 1);
   }, []);
   const changeComparisonInput = useCallback(() => changePlanInput(previous => previous + 1), []);
+  const selectFinding = useCallback((finding: Finding) => editor.current?.highlight(finding), []);
+  const clearFinding = useCallback(() => editor.current?.clearHighlight(), []);
 
   async function analyze() {
     activeRequest.current?.abort();
     const controller = new AbortController();
     activeRequest.current = controller;
+    clearFinding();
     setOpenLink(null);
     setState({ kind: 'loading' });
     try {
       const result = await analyzeSql(sql, controller.signal);
-      if (!controller.signal.aborted) setState({ kind: 'result', result });
+      if (!controller.signal.aborted) setState({ kind: 'result', result, revision: ++revision.current });
     } catch (error) {
       if (!controller.signal.aborted) {
         const message = error instanceof Error ? error.message : 'SQL 분석 요청에 실패했습니다.';
@@ -86,14 +90,14 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     }
   }
 
-  function openPlan(sqlStatementKey: string) {
+  const openPlan = useCallback((sqlStatementKey: string) => {
     const target = links.linkFor(sqlStatementKey).planStatementKey;
     if (!session || !target) return;
     setOpenLink({ analysis: session.analysis, upload: session.upload, sqlStatementKey, planStatementKey: target });
     document.getElementById('plan-heading')?.focus();
-  }
+  }, [links.linkFor, session]);
 
-  function renderLink(finding: Finding) {
+  const renderLink = useCallback((finding: Finding) => {
     if (!session) return null;
     const statement = session.analysis.statements?.find(item => item.statementKey === finding.statementKey);
     if (!statement) return <p className="finding-plan-link">연결 불확실 · 진단을 독립 SQL 문장 범위에 배정할 수 없습니다.</p>;
@@ -110,7 +114,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
         {plan && <button type="button" onClick={() => openPlan(statement.statementKey)}>관련 실행계획 열기</button>}
       </div>
     );
-  }
+  }, [links.linkFor, openPlan, session]);
 
   return (
     <main className="mx-auto max-w-[1440px] px-5 py-8 md:px-10 md:py-12">
@@ -129,7 +133,8 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
           </header>
           <SqlEditor initialSql={startingSql} onChange={changeSql} editorRef={editor} />
         </section>
-        <AnalysisPanel state={state} onSelect={range => editor.current?.highlight(range)} renderLink={renderLink} />
+        <AnalysisPanel state={state} onSelect={selectFinding} onClear={clearFinding}
+          renderLink={session ? renderLink : undefined} />
       </div>
       {session && <SqlPlanLinkPanel statements={session.analysis.statements!} plans={session.upload.result.statements}
         linkFor={links.linkFor} setManual={(key, target) => {

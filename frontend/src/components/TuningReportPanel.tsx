@@ -108,9 +108,9 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, sc
   const comparisonSnapshot = comparison?.snapshot ?? null;
   const currentSnapshot = useMemo(() => captureSnapshot(analysis, plan, comparisonSnapshot, applicationVersion,
     new Date().toISOString()), [analysis, plan, comparisonSnapshot]);
-  const report = useMemo(() => buildReport({ title, purpose, memo, authoredAt }, { analysis, plan, comparison, sqlPlanLinks,
-    archive: project ? { snapshot: past, needsSources } : undefined }, measurements, observed, association, representative, exportCorrelation),
-  [title, purpose, memo, authoredAt, analysis, plan, comparison, sqlPlanLinks, project, past, needsSources, measurements, observed, association, representative,
+  const report = useMemo(() => open ? buildReport({ title, purpose, memo, authoredAt }, { analysis, plan, comparison, sqlPlanLinks,
+    archive: project ? { snapshot: past, needsSources } : undefined }, measurements, observed, association, representative, exportCorrelation) : null,
+  [open, title, purpose, memo, authoredAt, analysis, plan, comparison, sqlPlanLinks, project, past, needsSources, measurements, observed, association, representative,
     exportCorrelation]);
   const ready = reviewed === report && !observed.invalid;
 
@@ -264,7 +264,7 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, sc
           <button type="button" className="analyze" aria-controls="report-preview" aria-expanded={open}
             onClick={() => { setOpen(value => !value); setReviewed(null); }}>{open ? '미리보기 닫기' : '보고서 미리보기'}</button>
         </div>
-        {open && <section id="report-preview" className="report-preview-region" aria-label="보고서 미리보기">
+        {report && <section id="report-preview" className="report-preview-region" aria-label="보고서 미리보기">
           <h3>보고서 미리보기</h3>
           <Preview report={report} />
           <p>메모와 측정 설명을 확인한 후 로컬 파일로 내려받을 수 있습니다.</p>

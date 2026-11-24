@@ -17,7 +17,7 @@ vi.mock('./components/SqlEditor', async () => {
       onChange: (sql: string) => void;
       editorRef: import('react').Ref<{ highlight: typeof highlight }>;
     }) {
-      useImperativeHandle(editorRef, () => ({ highlight }), []);
+      useImperativeHandle(editorRef, () => ({ highlight, clearHighlight: () => {} }), []);
       return <textarea aria-label="T-SQL 입력" defaultValue={initialSql}
         onChange={event => onChange(event.target.value)} />;
     },
