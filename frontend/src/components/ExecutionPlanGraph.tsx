@@ -1,6 +1,6 @@
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { PlanOperator, QueryPlan } from '../api/executionPlanApi';
-import { missing, OperatorDetails, operatorName, type OperatorReview } from './ExecutionPlanTree';
+import { missing, OperatorDetails, operatorName, showsCardinalityReview, type OperatorReview } from './ExecutionPlanTree';
 import { layoutPlanGraph, nodeHeight, nodeWidth, preparePlanGraph, type GraphLayout } from './executionPlanGraphLayout';
 
 export const maxGraphNodes = 500;
@@ -29,6 +29,7 @@ const GraphScene = memo(function GraphScene({ layout, selected, focus }: { layou
       {layout.nodes.map((node, index) => {
         const op = node.operator;
         const warningCount = op.warningKinds?.length ?? 0;
+        const cardinalityReview = showsCardinalityReview(op);
         return (
           <button key={node.key} type="button" className="plan-graph-node" data-graph-index={index}
             style={{ left: node.x, top: node.y, width: nodeWidth, height: nodeHeight }}
@@ -37,9 +38,9 @@ const GraphScene = memo(function GraphScene({ layout, selected, focus }: { layou
             <span className="plan-graph-label" title={op.logicalOp ?? missing}>논리 {op.logicalOp ?? missing}</span>
             <span>NodeId {op.nodeId ?? missing}</span>
             <span className="plan-graph-label">예상 {op.estimateRows ?? missing} · 실제 {op.actualRows ?? missing}</span>
-            {(warningCount > 0 || op.reviewCardinality) && <span className="plan-graph-flags">
+            {(warningCount > 0 || cardinalityReview) && <span className="plan-graph-flags">
               {warningCount > 0 && <span><span aria-hidden="true">⚠ </span>XML 경고 {warningCount}개</span>}
-              {op.reviewCardinality && <span>행 수 차이 검토</span>}
+              {cardinalityReview && <span>행 수 차이 검토</span>}
             </span>}
             {!!op.planDiagnosticRules?.length && <span className="plan-graph-label plan-graph-diagnostics">
               {op.planDiagnosticRules.join(' · ')}
@@ -191,7 +192,7 @@ function GraphViewport({ layout, review, selectedOperatorKey, onSelectOperator }
       </div>
       <section className="plan-selected" aria-label="선택 연산자">
         <h4>{operatorName(op)} · NodeId {op.nodeId ?? missing}</h4>
-        {op.reviewCardinality && <p>행 수 차이 검토</p>}
+        {showsCardinalityReview(op) && <p>행 수 차이 검토</p>}
         <OperatorDetails key={selected.key} op={op} review={review} />
       </section>
     </section>

@@ -1,0 +1,91 @@
+{
+  "source": "synthetic",
+  "artifact": "sql-text",
+  "version": "T-SQL 160 / ScriptDom",
+  "method": "T-SQL 문맥을 수기 판정하고 목표 토큰의 독립 위치를 비교",
+  "cases": [
+    {"caseId":"S01","rule":"SQL001","decision":"positive","basis":"별칭을 포함한 투영","sql":"SELECT a.* FROM dbo.Sample a;","expected":[{"token":"a.*","occurrence":1}]},
+    {"caseId":"S02","rule":"SQL001","decision":"positive","basis":"CTE와 외부 SELECT를 분리","sql":"WITH c AS (SELECT * FROM dbo.Sample) SELECT * FROM c;","expected":[{"token":"*","occurrence":1},{"token":"*","occurrence":2}]},
+    {"caseId":"S03","rule":"SQL001","decision":"negative","basis":"COUNT, EXISTS 직접 투영, OUTPUT, 문자열과 주석","sql":"SELECT COUNT(*) FROM dbo.Sample WHERE EXISTS (SELECT * FROM dbo.SampleB);\nGO\nINSERT dbo.Sample(Id) OUTPUT inserted.* VALUES (1);\nSELECT 'SELECT *'; -- SELECT * FROM dbo.Sample","expected":[]},
+    {"caseId":"S04","rule":"SQL001","decision":"unreviewed","basis":"동적 SQL에서 실제 확장되는 투영은 실행 시점 정보가 필요","sql":"EXEC(N'SELECT * FROM dbo.Sample');","expected":[]},
+    {"caseId":"S05","rule":"SQL002","decision":"positive","basis":"네 함수의 WHERE 컬럼 및 전체 호출","sql":"SELECT a.Id FROM dbo.Sample a WHERE YEAR(a.D)=2025 AND MONTH(a.D)=3 AND CAST(((a.K)) AS int)>0 AND CONVERT(int,a.K)<9;","expected":[{"token":"YEAR(a.D)","occurrence":1},{"token":"MONTH(a.D)","occurrence":1},{"token":"CAST(((a.K)) AS int)","occurrence":1},{"token":"CONVERT(int,a.K)","occurrence":1}]},
+    {"caseId":"S06","rule":"SQL002","decision":"positive","basis":"복합 입력도 구문상 컬럼 참조가 있고 중첩 WHERE는 별도","sql":"SELECT Id FROM dbo.Sample a WHERE CAST(a.K + 1 AS int)>2 AND EXISTS (SELECT 1 FROM dbo.SampleB b WHERE YEAR(b.D)=2025);","expected":[{"token":"CAST(a.K + 1 AS int)","occurrence":1},{"token":"YEAR(b.D)","occurrence":1}]},
+    {"caseId":"S07","rule":"SQL002","decision":"negative","basis":"SELECT 목록 및 WHERE의 리터럴·변수","sql":"SELECT CAST(a.K AS int) FROM dbo.Sample a WHERE CONVERT(int,@Sample)=1 AND YEAR('20250101')=2025;","expected":[]},
+    {"caseId":"S08","rule":"SQL002","decision":"unsupported","basis":"TRY_CAST와 사용자 정의 함수는 SQL002 범위 밖","sql":"SELECT Id FROM dbo.Sample a WHERE TRY_CAST(a.K AS int)=1 AND dbo.YEAR(a.D)=2025;","expected":[]},
+    {"caseId":"S09","rule":"SQL003","decision":"positive","basis":"퍼센트·밑줄·다중 대괄호와 유니코드 좌표","sql":"SELECT Id FROM dbo.Sample WHERE /*한글💡*/ Name LIKE (N'%tail') OR Name LIKE '_ok' OR Name NOT LIKE '[ab]tail';","expected":[{"token":"N'%tail'","occurrence":1},{"token":"'_ok'","occurrence":1},{"token":"'[ab]tail'","occurrence":1}]},
+    {"caseId":"S10","rule":"SQL003","decision":"negative","basis":"선행 이스케이프·단일 대괄호·고정 접두사","sql":"SELECT Id FROM dbo.Sample WHERE Name LIKE '!%tail' ESCAPE '!' OR Name LIKE '[_]tail' OR Name LIKE 'fixed%';","expected":[]},
+    {"caseId":"S11","rule":"SQL003","decision":"negative","basis":"이스케이프가 남는 패턴은 유효한 검색을 만들지 않음","sql":"SELECT Id FROM dbo.Sample WHERE Name LIKE '%tail!' ESCAPE '!';","expected":[]},
+    {"caseId":"S12","rule":"SQL003","decision":"unsupported","basis":"SELECT 원문으로 변수 패턴의 값을 확정할 수 없음","sql":"SELECT Id FROM dbo.Sample WHERE Name LIKE @Sample;","expected":[]},
+    {"caseId":"S13","rule":"SQL004","decision":"positive","basis":"부정 IN의 서브쿼리와 NULL 입력","sql":"SELECT Id FROM dbo.Sample WHERE Id NOT IN (SELECT NULL);","expected":[{"token":"Id NOT IN (SELECT NULL)","occurrence":1}]},
+    {"caseId":"S14","rule":"SQL004","decision":"positive","basis":"중첩 조건과 명시적 NULL 필터에서도 구문 후보","sql":"SELECT Id FROM dbo.Sample a WHERE a.Id>0 AND (a.Id NOT IN (SELECT b.Id FROM dbo.SampleB b WHERE b.Id IS NOT NULL));","expected":[{"token":"a.Id NOT IN (SELECT b.Id FROM dbo.SampleB b WHERE b.Id IS NOT NULL)","occurrence":1}]},
+    {"caseId":"S15","rule":"SQL004","decision":"negative","basis":"NOT EXISTS, 값 목록과 별도의 부정 노드","sql":"SELECT Id FROM dbo.Sample a WHERE NOT EXISTS (SELECT 1 FROM dbo.SampleB b WHERE b.Id=a.Id) OR Id NOT IN (1,NULL) OR NOT (Id IN (SELECT Id FROM dbo.SampleB));","expected":[]},
+    {"caseId":"S16","rule":"SQL005","decision":"positive","basis":"괄호 안의 두 그룹은 독립적으로 셈","sql":"SELECT Id FROM dbo.Sample WHERE (Id=1 OR Id=2 OR Id=3) AND (A=1 OR B=2 OR C=3);","expected":[{"token":"Id=1 OR Id=2 OR Id=3","occurrence":1},{"token":"A=1 OR B=2 OR C=3","occurrence":1}]},
+    {"caseId":"S17","rule":"SQL005","decision":"positive","basis":"AND가 OR 그룹의 한 피연산자, 서브쿼리 WHERE 독립","sql":"SELECT Id FROM dbo.Sample WHERE Id=1 OR Id=2 AND Id=3 OR EXISTS (SELECT 1 FROM dbo.SampleB WHERE X=1 OR X=2 OR X=3);","expected":[{"token":"Id=1 OR Id=2 AND Id=3 OR EXISTS (SELECT 1 FROM dbo.SampleB WHERE X=1 OR X=2 OR X=3)","occurrence":1},{"token":"X=1 OR X=2 OR X=3","occurrence":1}]},
+    {"caseId":"S18","rule":"SQL005","decision":"negative","basis":"괄호 경계 안팎 각각 피연산자 두 개","sql":"SELECT Id FROM dbo.Sample WHERE (Id=1 OR Id=2) OR Id=3;","expected":[]},
+    {"caseId":"S19","rule":"SQL006","decision":"positive","basis":"CTE와 서브쿼리의 투영 DISTINCT 키워드","sql":"WITH c AS (SELECT DISTINCT Id FROM dbo.Sample) SELECT Id FROM c WHERE Id IN (SELECT DISTINCT Id FROM dbo.SampleB);","expected":[{"token":"DISTINCT","occurrence":1},{"token":"DISTINCT","occurrence":2}]},
+    {"caseId":"S20","rule":"SQL006","decision":"negative","basis":"집계·GROUP BY·IS DISTINCT FROM·주석","sql":"SELECT COUNT(DISTINCT Id), Name FROM dbo.Sample GROUP BY Name;\nSELECT 'DISTINCT' WHERE 1 IS DISTINCT FROM 2; -- DISTINCT","expected":[]},
+    {"caseId":"S21","rule":"SQL006","decision":"positive","basis":"집계와 같이 쓰여도 SELECT 수식자만 선택","sql":"SELECT DISTINCT COUNT(DISTINCT Id) FROM dbo.Sample;","expected":[{"token":"DISTINCT","occurrence":1}]},
+    {"caseId":"S22","rule":"SQL007","decision":"positive","basis":"네 JOIN 형식, 네 변환 함수와 양쪽 피연산자","sql":"SELECT a.Id FROM dbo.Sample a INNER JOIN dbo.B b ON CAST(a.Id AS int)=b.Id LEFT JOIN dbo.C c ON a.Id=CONVERT(int,c.Id) RIGHT JOIN dbo.D d ON TRY_CAST(d.Id AS int)=a.Id FULL JOIN dbo.E e ON a.Id=TRY_CONVERT(int,e.Id);","expected":[{"token":"CAST(a.Id AS int)","occurrence":1},{"token":"CONVERT(int,c.Id)","occurrence":1},{"token":"TRY_CAST(d.Id AS int)","occurrence":1},{"token":"TRY_CONVERT(int,e.Id)","occurrence":1}]},
+    {"caseId":"S23","rule":"SQL007","decision":"negative","basis":"직접 컬럼 변환과 다른 변수·리터럴·복합식·MERGE ON","sql":"SELECT a.Id FROM dbo.Sample a JOIN dbo.B b ON CAST(@X AS int)=b.Id OR CONVERT(int,'9')=b.Id OR CAST(a.Id+1 AS int)=b.Id;\nMERGE dbo.Sample AS a USING dbo.B AS b ON CAST(a.Id AS int)=b.Id WHEN MATCHED THEN DELETE;","expected":[]},
+    {"caseId":"S24","rule":"SQL007","decision":"positive","basis":"괄호로 묶인 중첩 JOIN에 나타난 직접 변환","sql":"SELECT a.Id FROM dbo.Sample a JOIN (dbo.B b JOIN dbo.C c ON CAST((b.Id) AS int)=c.Id) ON CONVERT(int,a.Id)=b.Id;","expected":[{"token":"CAST((b.Id) AS int)","occurrence":1},{"token":"CONVERT(int,a.Id)","occurrence":1}]},
+    {"caseId":"S25","rule":"SQL008","decision":"positive","basis":"한정자 있는 ON·WHERE 반복, 그룹 대표 위치","sql":"SELECT a.Id FROM dbo.Sample a JOIN dbo.B b ON CAST(a.Id AS int)=b.Id WHERE CAST(a.Id AS int)>2 AND CAST(a.Id AS int)<7;","expected":[{"token":"CAST(a.Id AS int)","occurrence":1}]},
+    {"caseId":"S26","rule":"SQL008","decision":"negative","basis":"서로 다른 컬럼·별칭·형식·style·Collation","sql":"SELECT a.Id FROM dbo.Sample a CROSS JOIN dbo.Sample b WHERE CONVERT(varchar(30),a.Id,1) COLLATE Latin1_General_BIN2='1' AND CONVERT(varchar(30),a.Id,1) COLLATE Latin1_General_CI_AS='1' AND CONVERT(varchar(30),a.Id,2)='1' AND CONVERT(varchar(30),b.Id,2)='1' AND CONVERT(varchar(30),a.Other,2)='1' AND CONVERT(varchar(40),a.Id,2)='1';","expected":[]},
+    {"caseId":"S27","rule":"SQL008","decision":"negative","basis":"CTE, 외부 SELECT와 UNION 분리","sql":"WITH c AS (SELECT Id FROM dbo.Sample a WHERE CAST(a.Id AS int)>0) SELECT Id FROM c a WHERE CAST(a.Id AS int)>0 UNION ALL SELECT Id FROM c a WHERE CAST(a.Id AS int)<9;","expected":[]},
+    {"caseId":"S28","rule":"SQL008","decision":"unsupported","basis":"동일 바인딩을 확인할 수 없는 한정자 없는 ON·WHERE 반복","sql":"SELECT a.Id FROM dbo.Sample a JOIN dbo.B b ON CAST(Code AS int)=b.Id WHERE CAST(Code AS int)>0;","expected":[]},
+    {"caseId":"S29","rule":"SQL008","decision":"positive","basis":"문자열 공백과 주석이 구조 동등성에 영향 없음","sql":"SELECT Id FROM dbo.Sample a WHERE CONVERT(int, a.Id)>0 AND CONVERT(int, /*same*/ a.Id)<8;","expected":[{"token":"CONVERT(int, a.Id)","occurrence":1}]}
+  ],
+  "mixed": {
+    "caseId": "S30",
+    "source": "synthetic",
+    "decision": "positive",
+    "basis": "JOIN 및 WHERE 문맥에서 8개 규칙의 위치와 진단이 함께 유효",
+    "sql": "SELECT DISTINCT a.*\nFROM dbo.SampleA a\nJOIN dbo.SampleB b ON CAST(a.Id AS int)=b.Id\nWHERE CONVERT(int,a.Code)>1 AND CONVERT(int,a.Code)<90\n AND a.Label LIKE N'%tail'\n AND a.Id NOT IN (SELECT c.Id FROM dbo.SampleC c)\n AND (a.Flag=1 OR a.Flag=2 OR a.Flag=3);",
+    "expected": [
+      {
+        "rule": "SQL001",
+        "token": "a.*",
+        "occurrence": 1
+      },
+      {
+        "rule": "SQL002",
+        "token": "CONVERT(int,a.Code)",
+        "occurrence": 1
+      },
+      {
+        "rule": "SQL002",
+        "token": "CONVERT(int,a.Code)",
+        "occurrence": 2
+      },
+      {
+        "rule": "SQL003",
+        "token": "N'%tail'",
+        "occurrence": 1
+      },
+      {
+        "rule": "SQL004",
+        "token": "a.Id NOT IN (SELECT c.Id FROM dbo.SampleC c)",
+        "occurrence": 1
+      },
+      {
+        "rule": "SQL005",
+        "token": "a.Flag=1 OR a.Flag=2 OR a.Flag=3",
+        "occurrence": 1
+      },
+      {
+        "rule": "SQL006",
+        "token": "DISTINCT",
+        "occurrence": 1
+      },
+      {
+        "rule": "SQL007",
+        "token": "CAST(a.Id AS int)",
+        "occurrence": 1
+      },
+      {
+        "rule": "SQL008",
+        "token": "CONVERT(int,a.Code)",
+        "occurrence": 1
+      }
+    ]
+  }
+}

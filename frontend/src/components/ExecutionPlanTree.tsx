@@ -9,11 +9,16 @@ export function operatorName(op: PlanOperator) {
   return op.category === '기타' ? op.physicalOp ?? missing : op.category;
 }
 
+export function showsCardinalityReview(op: PlanOperator) {
+  return op.reviewCardinality && !op.cardinalityHoldReason;
+}
+
 export type OperatorReview = { marked?: string; onMark: (operatorKey: string) => void };
 
 export function OperatorDetails({ op, review }: { op: PlanOperator; review?: OperatorReview }) {
   const [showWorkers, setShowWorkers] = useState(false);
   const reason = cardinalityHoldCodes.find(code => code === op.cardinalityHoldReason);
+  const ratio = op.actualToEstimatedRatio?.toLocaleString('ko-KR', { maximumSignificantDigits: 4 });
   return (
     <>
       <dl>
@@ -27,7 +32,7 @@ export function OperatorDetails({ op, review }: { op: PlanOperator; review?: Ope
         <dt>실제 읽은 행 합계</dt><dd>{op.actualRowsRead ?? missing}</dd>
         <dt>스캔 종료 횟수 합계</dt><dd>{op.actualEndOfScans ?? missing}</dd>
         <dt>실제 평균 행/회</dt><dd>{op.actualRowsPerExecution ?? '비교 보류'}</dd>
-        <dt>실제 평균 / 예상</dt><dd>{op.actualToEstimatedRatio == null ? '비교 보류' : `${op.actualToEstimatedRatio.toLocaleString('ko-KR', { maximumSignificantDigits: 4 })}배`}</dd>
+        <dt>실제 평균 / 예상</dt><dd>{ratio == null ? '비교 보류' : ratio + '배' + (reason ? ' · 참고값' : '')}</dd>
         {op.comparisonLimitation && <><dt>비교 보류 이유</dt><dd>{op.comparisonLimitation}</dd></>}
         {reason && !op.comparisonLimitation && <><dt>PLAN003 비교 보류 이유</dt><dd>{cardinalityHoldLabels[reason]}</dd></>}
         {op.warningKinds && <><dt>연산자 XML 경고</dt><dd>{op.warningKinds.join(', ') || '없음'}</dd></>}
@@ -121,7 +126,7 @@ export function ExecutionPlanTree({ plan, operators, review }: {
         <h4>{operatorName(activeOp)} · NodeId {activeOp.nodeId ?? missing}</h4>
         <p>{activeOp.parentOperatorKey ? `부모 NodeId ${operators.get(activeOp.parentOperatorKey)?.nodeId ?? missing}` : '루트 연산자'}
           {' · '}깊이 {activeOp.depth ?? 0} · 형제 순서 {activeOp.siblingOrder ?? 1}</p>
-        {activeOp.reviewCardinality && <p>행 수 차이 검토</p>}
+        {showsCardinalityReview(activeOp) && <p>행 수 차이 검토</p>}
         <OperatorDetails key={activeOp.operatorKey} op={activeOp} review={review} />
       </section>}
     </>

@@ -7,5 +7,6 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
     <ProjectReference Include="../SqlTuningLab.Api/SqlTuningLab.Api.csproj" />
     <None Update="Fixtures/Showplan/*.sqlplan" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/Golden/static-sql.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { analyzePlan, type PlanDiagnostic, type PlanResult, type PlanStatement } from '../api/executionPlanApi';
 import { ExecutionPlanGraph, maxGraphNodes } from './ExecutionPlanGraph';
-import { ExecutionPlanTree, OperatorDetails, missing, operatorName } from './ExecutionPlanTree';
+import { ExecutionPlanTree, OperatorDetails, missing, operatorName, showsCardinalityReview } from './ExecutionPlanTree';
 import { PlanDiagnosticsPanel } from './PlanDiagnosticsPanel';
 import type { PlanUpload, ReviewedOperator } from '../useSqlPlanLinks';
 
@@ -92,7 +92,7 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview, target
                 <td>{op.estimateRows ?? missing}</td><td>{op.actualRows ?? missing}</td>
                 <td>{op.actualExecutions ?? missing}</td><td>{op.estimatedTotalSubtreeCost ?? missing}</td>
                 <td><details open={selectedOperator !== undefined && op.operatorKey === selectedOperator ? true : undefined}>
-                  <summary>{op.reviewCardinality ? '행 수 차이 검토' : '상세 보기'}</summary>
+                  <summary>{showsCardinalityReview(op) ? '행 수 차이 검토' : '상세 보기'}</summary>
                   <OperatorDetails op={op} review={review} />
                 </details></td>
               </tr>

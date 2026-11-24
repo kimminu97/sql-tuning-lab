@@ -4,6 +4,7 @@ import { statisticsLimits, statisticsWorkflow } from './statistics-workflow.mjs'
 import { checkCorrelation, checkCorrelationRace } from './correlation-workflow.mjs';
 import { conversionScale, conversionWorkflow } from './conversion-workflow.mjs';
 import { planDiagnosticsScale, planDiagnosticsWorkflow, publicPlanDiagnostics } from './plan-diagnostics-workflow.mjs';
+import { measureDenseDiagnostics, verifyGoldenNavigation } from './validation-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -293,6 +294,8 @@ e2e('21 plan diagnostic scale, 500-node graph, fallback and stale uploads', (pag
 test('22 optional public Showplan conversion, exchange and row evidence', {
   timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PHASE9D_PUBLIC_DIR,
 }, () => withPage(stack, page => publicPlanDiagnostics(page, process.env.SQL_TUNING_E2E_PHASE9D_PUBLIC_DIR)));
+e2e('23 independent SQL ranges and held cardinality evidence in the operator details', verifyGoldenNavigation);
+e2e('24 dense plan paging, browser heap, graph and real snapshot export', measureDenseDiagnostics, { width: 360, height: 850 });
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {
