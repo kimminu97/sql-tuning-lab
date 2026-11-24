@@ -1,0 +1,91 @@
+{
+  "source": "synthetic",
+  "artifact": "sql-text",
+  "version": "T-SQL 160 / ScriptDom 170.128.0",
+  "method": "원문과 구문 정책에서 예상 토큰 및 출현 순서를 수기 지정",
+  "cases": [
+    {"caseId":"T01","rule":"SQL009","decision":"positive","basis":"WHERE에서 ISNULL 첫 인수가 컬럼","sql":"SELECT Id FROM dbo.T WHERE ISNULL(Qty,0)=@Qty;","expected":[{"token":"ISNULL(Qty,0)","occurrence":1}]},
+    {"caseId":"T02","rule":"SQL009","decision":"positive","basis":"COALESCE의 대체 인수가 NULL·변수·부호 있는 상수","sql":"SELECT Id FROM dbo.T WHERE COALESCE(Qty,NULL,@Default,-10)>0;","expected":[{"token":"COALESCE(Qty,NULL,@Default,-10)","occurrence":1}]},
+    {"caseId":"T03","rule":"SQL009","decision":"positive","basis":"JOIN ON의 좌우 함수와 여러 호출","sql":"SELECT a.Id FROM dbo.T a JOIN dbo.U b ON ISNULL(a.Code,'')=COALESCE(b.Code,'?');","expected":[{"token":"ISNULL(a.Code,'')","occurrence":1},{"token":"COALESCE(b.Code,'?')","occurrence":1}]},
+    {"caseId":"T04","rule":"SQL009","decision":"positive","basis":"오른쪽 호출과 의미 없는 컬럼 괄호","sql":"SELECT Id FROM dbo.T WHERE @Qty<((IsNuLl(((Qty)),0)));","expected":[{"token":"IsNuLl(((Qty)),0)","occurrence":1}]},
+    {"caseId":"T05","rule":"SQL009","decision":"positive","basis":"연산식의 직접 컬럼 NULL 처리이며 SQL010과 별개","sql":"SELECT Id FROM dbo.T WHERE ISNULL(Qty,0)+1000>@Limit;","expected":[{"token":"ISNULL(Qty,0)","occurrence":1}]},
+    {"caseId":"T06","rule":"SQL009","decision":"negative","basis":"변수와 NULL 자체는 컬럼 아님","sql":"SELECT Id FROM dbo.T WHERE Id=ISNULL(@Id,0) AND Qty>ISNULL(NULL,0) AND COALESCE(1,Qty)=1;","expected":[]},
+    {"caseId":"T07","rule":"SQL009","decision":"negative","basis":"SELECT/HAVING/CASE 내부 및 주석·문자열","sql":"SELECT ISNULL(Qty,0), N'COALESCE(Qty,0)' FROM dbo.T WHERE Qty IS NULL OR CASE WHEN ISNULL(Qty,0)>1 THEN 1 ELSE 0 END=1; -- COALESCE(Qty,0)","expected":[]},
+    {"caseId":"T08","rule":"SQL009","decision":"negative","basis":"스키마 한정 및 인용 함수 이름","sql":"SELECT Id FROM dbo.T WHERE dbo.ISNULL(Qty,0)=1 OR [ISNULL](Qty,0)=2;","expected":[]},
+    {"caseId":"T09","rule":"SQL009","decision":"unsupported","basis":"COALESCE의 복수 컬럼 및 복합 대체식","sql":"SELECT Id FROM dbo.T WHERE COALESCE(Qty,OldQty,0)=1 OR COALESCE(Qty,OldQty+1)=2;","expected":[]},
+    {"caseId":"T10","rule":"SQL009","decision":"unsupported","basis":"외부 일반 함수, 첫 인수 복합식, 대체식 내부만 해당","sql":"SELECT Id FROM dbo.T WHERE CAST(ISNULL(Qty,0) AS int)=1 OR ISNULL(ISNULL(Qty,0),0)=2 OR ISNULL(@p,ISNULL(Qty,0))=3;","expected":[]},
+    {"caseId":"T11","rule":"SQL009","decision":"positive","basis":"첫 인수가 컬럼이면 ISNULL의 복합 대체식 허용","sql":"SELECT Id FROM dbo.T WHERE ISNULL(Qty,CAST(OldQty AS int))=@Qty;","expected":[{"token":"ISNULL(Qty,CAST(OldQty AS int))","occurrence":1}]},
+    {"caseId":"T12","rule":"SQL009","decision":"positive","basis":"서브쿼리 투영 제외와 자체 WHERE, CTE·UNION·GO 분리","sql":"WITH c AS (SELECT Id FROM dbo.T WHERE ISNULL(Qty,0)>1)\nSELECT c.Id FROM c WHERE c.Id=(SELECT COALESCE(Id,0) FROM dbo.U WHERE COALESCE(Qty,0)>1)\nUNION ALL SELECT Id FROM dbo.V WHERE ISNULL(Qty,1)>2;\nGO\nSELECT Id FROM dbo.Z WHERE /*한글🚀*/\r\nISNULL(Qty,2)>3;","expected":[{"token":"ISNULL(Qty,0)","occurrence":1},{"token":"COALESCE(Qty,0)","occurrence":1},{"token":"ISNULL(Qty,1)","occurrence":1},{"token":"ISNULL(Qty,2)","occurrence":1}]},
+    {"caseId":"T13","rule":"SQL009","decision":"negative","basis":"UPDATE WHERE, MERGE 직접 ON과 단순 컬럼 NULL 검사","sql":"UPDATE dbo.T SET Id=2 WHERE ISNULL(Id,0)=1; MERGE dbo.T AS a USING dbo.U AS b ON ISNULL(a.Id,0)=b.Id WHEN MATCHED THEN DELETE;","expected":[]},
+    {"caseId":"T14","rule":"SQL010","decision":"positive","basis":"다섯 연산자와 오른쪽 피연산자","sql":"SELECT Id FROM dbo.T WHERE Qty+1>8 OR Qty-2=3 OR 5<Qty*3 OR Qty/10>=@L OR Qty%4=1;","expected":[{"token":"Qty+1","occurrence":1},{"token":"Qty-2","occurrence":1},{"token":"Qty*3","occurrence":1},{"token":"Qty/10","occurrence":1},{"token":"Qty%4","occurrence":1}]},
+    {"caseId":"T15","rule":"SQL010","decision":"positive","basis":"컬럼+변수, 컬럼×컬럼, JOIN ON","sql":"SELECT a.Id FROM dbo.T a JOIN dbo.U b ON a.Id+@Offset=b.Id WHERE a.Qty*b.Price>100;","expected":[{"token":"a.Id+@Offset","occurrence":1},{"token":"a.Qty*b.Price","occurrence":1}]},
+    {"caseId":"T16","rule":"SQL010","decision":"positive","basis":"연산 트리당 최상위 이항 식 하나와 부호","sql":"SELECT Id FROM dbo.T WHERE ((Qty+1)*(Price-2))>=@L AND (-Qty+1)>@L;","expected":[{"token":"(Qty+1)*(Price-2)","occurrence":1},{"token":"-Qty+1","occurrence":1}]},
+    {"caseId":"T17","rule":"SQL010","decision":"positive","basis":"문자열 연결 가능성도 구문상 더하기","sql":"SELECT Id FROM dbo.T WHERE N'x' + Name=N'xA';","expected":[{"token":"N'x' + Name","occurrence":1}]},
+    {"caseId":"T18","rule":"SQL010","decision":"positive","basis":"NULL 처리된 컬럼도 같은 산술 트리에 참여","sql":"SELECT Id FROM dbo.T WHERE ISNULL(Qty,0)+1000>@Limit OR COALESCE(Qty,0)*2>@Limit;","expected":[{"token":"ISNULL(Qty,0)+1000","occurrence":1},{"token":"COALESCE(Qty,0)*2","occurrence":1}]},
+    {"caseId":"T19","rule":"SQL010","decision":"negative","basis":"상수만, 변수만, 단순 컬럼 비교","sql":"SELECT Id FROM dbo.T WHERE Qty>@Qty+1000 OR Id>1000*10 OR Qty>@Qty OR Id=Qty;","expected":[]},
+    {"caseId":"T20","rule":"SQL010","decision":"negative","basis":"SELECT 목록과 스칼라 서브쿼리 투영은 제외","sql":"SELECT Qty*Price FROM dbo.T WHERE Id=(SELECT Qty*Price FROM dbo.U WHERE Id=2);","expected":[]},
+    {"caseId":"T21","rule":"SQL010","decision":"positive","basis":"스칼라 하위 SELECT는 독립 WHERE만 포함","sql":"SELECT Id FROM dbo.T WHERE Id=(SELECT Qty*Price FROM dbo.U WHERE Qty/2>3); SELECT Id FROM dbo.V WHERE 3<Qty+5;","expected":[{"token":"Qty/2","occurrence":1},{"token":"Qty+5","occurrence":1}]},
+    {"caseId":"T22","rule":"SQL010","decision":"unsupported","basis":"변환 안의 산술, 비트연산, LIKE/BETWEEN은 초기 트리 범위 밖","sql":"SELECT Id FROM dbo.T WHERE ABS(Qty+1)=2 OR (Qty & 1)=0 OR Qty+1 BETWEEN 2 AND 3;","expected":[]},
+    {"caseId":"T23","rule":"SQL010","decision":"positive","basis":"부정된 비교도 연산은 존재하고 주석·개행 위치 유지","sql":"SELECT Id FROM dbo.T WHERE NOT ((Qty /*한글🚀*/\r\n + 2) = 3);","expected":[{"token":"Qty /*한글🚀*/\r\n + 2","occurrence":1}]},
+    {"caseId":"T24","rule":"SQL010","decision":"negative","basis":"CAST만 사용한 SQL002와 구분","sql":"SELECT Id FROM dbo.T WHERE CAST(Qty AS int)=5;","expected":[]},
+    {"caseId":"T25","rule":"SQL011","decision":"positive","basis":"NULL 분기 좌측, 직접 동등 비교","sql":"SELECT Id FROM dbo.T WHERE (@Qty IS NULL OR Qty=@Qty);","expected":[{"token":"@Qty IS NULL OR Qty=@Qty","occurrence":1,"patternKind":"nullOptionalPredicate"}]},
+    {"caseId":"T26","rule":"SQL011","decision":"positive","basis":"분기와 동등 비교 양쪽 순서","sql":"SELECT Id FROM dbo.T WHERE (Qty=@Qty OR @Qty IS NULL) AND (@Id IS NULL OR @Id=Id);","expected":[{"token":"Qty=@Qty OR @Qty IS NULL","occurrence":1,"patternKind":"nullOptionalPredicate"},{"token":"@Id IS NULL OR @Id=Id","occurrence":1,"patternKind":"nullOptionalPredicate"}]},
+    {"caseId":"T27","rule":"SQL011","decision":"positive","basis":"중첩 괄호, 논리·스칼라 괄호 모두 보존","sql":"SELECT Id FROM dbo.T WHERE ((((@Qty) IS NULL) OR ((@Qty)=(Qty))));","expected":[{"token":"((@Qty) IS NULL) OR ((@Qty)=(Qty))","occurrence":1,"patternKind":"nullOptionalPredicate"}]},
+    {"caseId":"T28","rule":"SQL011","decision":"negative","basis":"서로 다른 변수와 이름 대소문자 차이","sql":"SELECT Id FROM dbo.T WHERE (@Qty IS NULL OR Qty=@Quantity) AND (@ID IS NULL OR Id=@Id);","expected":[]},
+    {"caseId":"T29","rule":"SQL011","decision":"negative","basis":"일반 OR, 컬럼 NULL 분기, AND, IS NOT NULL","sql":"SELECT Id FROM dbo.T WHERE (Qty=1 OR Qty=2) AND (Id IS NULL OR Id=1) AND (@A IS NULL AND Id=@A) AND (@B IS NOT NULL OR Id=@B);","expected":[]},
+    {"caseId":"T30","rule":"SQL011","decision":"negative","basis":"NOT 아래와 복합 OR 분기","sql":"SELECT Id FROM dbo.T WHERE NOT (@Id IS NULL OR Id=@Id) OR (@Qty IS NULL OR Qty=@Qty AND Id>0);","expected":[]},
+    {"caseId":"T31","rule":"SQL011","decision":"unsupported","basis":"괄호 없는 3개 OR에서 두 부분만 골라 해석하지 않음","sql":"SELECT Id FROM dbo.T WHERE @Id IS NULL OR Id=@Id OR Id=0;","expected":[]},
+    {"caseId":"T32","rule":"SQL011","decision":"positive","basis":"괄호로 독립된 선택적 OR와 기존 SQL005가 함께 존재","sql":"SELECT Id FROM dbo.T WHERE (@Id IS NULL OR Id=@Id) OR Id=2 OR Id=3;","expected":[{"token":"@Id IS NULL OR Id=@Id","occurrence":1,"patternKind":"nullOptionalPredicate"}]},
+    {"caseId":"T33","rule":"SQL011","decision":"negative","basis":"컬럼·변수 대응이 다른 쿼리로 분리","sql":"SELECT Id FROM dbo.T WHERE @Id IS NULL OR EXISTS (SELECT 1 FROM dbo.U WHERE Id=@Id);","expected":[]},
+    {"caseId":"T34","rule":"SQL011","decision":"positive","basis":"CTE·UNION의 독립 범위와 로컬 변수","sql":"DECLARE @Id int; WITH c AS (SELECT Id FROM dbo.T WHERE @Id IS NULL OR Id=@Id) SELECT Id FROM c UNION ALL SELECT Id FROM dbo.U WHERE Id=@Id OR @Id IS NULL;","expected":[{"token":"@Id IS NULL OR Id=@Id","occurrence":1,"patternKind":"nullOptionalPredicate"},{"token":"Id=@Id OR @Id IS NULL","occurrence":1,"patternKind":"nullOptionalPredicate"}]},
+    {"caseId":"T35","rule":"SQL011","decision":"positive","basis":"저장 프로시저 파라미터와 0·빈 문자열 센티널","sql":"CREATE PROCEDURE dbo.Search @Qty int, @Name nvarchar(20) AS BEGIN SELECT Id FROM dbo.T WHERE (@Qty=0 OR @Qty=Qty) AND (Name=@Name OR N''=@Name); END;","expected":[{"token":"@Qty=0 OR @Qty=Qty","occurrence":1,"patternKind":"sentinelOptionalPredicate"},{"token":"Name=@Name OR N''=@Name","occurrence":1,"patternKind":"sentinelOptionalPredicate"}]},
+    {"caseId":"T36","rule":"SQL011","decision":"unsupported","basis":"부등호·LIKE·0.0·공백 리터럴·사용하지 않는 JOIN ON","sql":"SELECT a.Id FROM dbo.T a JOIN dbo.U b ON @Id IS NULL OR a.Id=@Id WHERE (@Qty IS NULL OR Qty>=@Qty) AND (@Name IS NULL OR Name LIKE @Name) AND (@Qty=0.0 OR Qty=@Qty) AND (@Name=' ' OR Name=@Name);","expected":[]},
+    {"caseId":"T37","rule":"SQL011","decision":"positive","basis":"다른 SELECT 블록은 자체 조건만, 여러 문장과 주석 위치","sql":"SELECT Id FROM dbo.T WHERE EXISTS (SELECT 1 FROM dbo.U WHERE /*검토🚀*/ @Id IS NULL\r\n  OR Id=@Id);\r\nGO\r\nSELECT Id FROM dbo.T WHERE @Code='' OR Code=@Code;","expected":[{"token":"@Id IS NULL\r\n  OR Id=@Id","occurrence":1,"patternKind":"nullOptionalPredicate"},{"token":"@Code='' OR Code=@Code","occurrence":1,"patternKind":"sentinelOptionalPredicate"}]},
+    {"caseId":"T38","rule":"SQL011","decision":"negative","basis":"비교 변환·컬럼이 아닌 피연산자·글로벌 변수","sql":"SELECT Id FROM dbo.T WHERE (@Id IS NULL OR Id=ISNULL(@Id,0)) OR (@Id IS NULL OR @Id=1) OR (@@SPID IS NULL OR Id=@@SPID);","expected":[]}
+  ],
+  "mixed": {
+    "caseId": "T39",
+    "decision": "positive",
+    "basis": "각 비교 근거와 SQL002·SQL005의 독립 검사",
+    "sql": "SELECT a.Id FROM dbo.SampleA a JOIN dbo.SampleB b ON ISNULL(a.Code,0)=b.Code\nWHERE /*한글🚀*/ (@E2E_PRIVATE_PARAMETER IS NULL OR a.Id=@E2E_PRIVATE_PARAMETER)\n AND ISNULL(a.Amount,913579)+1000>YEAR(a.OrderDate)\n AND (a.Flag=1 OR a.Flag=2 OR a.Flag=3)\n AND (@E2E_PRIVATE_SENTINEL=0 OR a.Code=@E2E_PRIVATE_SENTINEL)",
+    "expected": [
+      {
+        "rule": "SQL009",
+        "token": "ISNULL(a.Code,0)",
+        "occurrence": 1
+      },
+      {
+        "rule": "SQL011",
+        "token": "@E2E_PRIVATE_PARAMETER IS NULL OR a.Id=@E2E_PRIVATE_PARAMETER",
+        "occurrence": 1,
+        "patternKind": "nullOptionalPredicate"
+      },
+      {
+        "rule": "SQL009",
+        "token": "ISNULL(a.Amount,913579)",
+        "occurrence": 1
+      },
+      {
+        "rule": "SQL010",
+        "token": "ISNULL(a.Amount,913579)+1000",
+        "occurrence": 1
+      },
+      {
+        "rule": "SQL002",
+        "token": "YEAR(a.OrderDate)",
+        "occurrence": 1
+      },
+      {
+        "rule": "SQL005",
+        "token": "a.Flag=1 OR a.Flag=2 OR a.Flag=3",
+        "occurrence": 1
+      },
+      {
+        "rule": "SQL011",
+        "token": "@E2E_PRIVATE_SENTINEL=0 OR a.Code=@E2E_PRIVATE_SENTINEL",
+        "occurrence": 1,
+        "patternKind": "sentinelOptionalPredicate"
+      }
+    ]
+  }
+}

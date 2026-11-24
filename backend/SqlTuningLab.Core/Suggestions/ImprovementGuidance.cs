@@ -2,7 +2,7 @@ namespace SqlTuningLab.Core;
 
 internal static class ImprovementGuidance
 {
-    public static ImprovementSuggestion? Create(string ruleId, string? candidateSql) => ruleId switch
+    public static ImprovementSuggestion? Create(string ruleId, string? candidateSql, string? patternKind) => ruleId switch
     {
         "SQL001" => Guidance(
             ["스키마와 사용처를 확인해 필요한 반환 컬럼, 순서, 별칭을 정리하세요."],
@@ -52,8 +52,32 @@ internal static class ImprovementGuidance
             ["식을 통합하거나 이동하면 NULL, 변환 오류, 평가 범위 또는 JOIN 결과가 달라질 수 있습니다. 코드에 나타난 횟수는 구문 기준입니다."],
             ["예외값·NULL·정밀도 경계의 반환 결과를 대조하세요.",
              "실제 실행계획에서 변환식이 어떻게 표현되는지 확인하고 동일 환경에서 CPU·경과시간·논리적 읽기를 비교하세요."]),
+        "SQL009" => Guidance(
+            ["실제 NULL 데이터와 대체값을 같은 값으로 취급할 의도인지, 컬럼과 함수 결과의 자료형, 인덱스와 계산 열을 확인하세요."],
+            ["ISNULL은 이 패턴에서 첫 인수의 형식을, COALESCE는 형식 우선순위를 따릅니다. 잘림, NULL 허용 여부, 암시적 변환이 달라질 수 있습니다.",
+             "COALESCE 인수는 여러 번 평가될 수 있습니다. 함수를 제거하거나 비교 구조를 바꾸면 반환 행과 오류 동작이 달라질 수 있습니다."],
+            ["NULL, 대체값, 대체값과 구분되는 값의 반환 결과를 대조하세요.",
+             "실제 계획의 Predicate·Seek Predicate 및 CPU·경과시간·논리적 읽기를 비교하세요."]),
+        "SQL010" => Guidance(
+            ["더하기 기호의 숫자 연산·문자열 연결 여부, 피연산자 자료형과 우선순위, 정밀도·스케일 및 계산 열 인덱스를 확인하세요."],
+            ["연산 위치를 바꾸면 암시적 변환, NULL, 반올림, 정수 나눗셈, 오버플로와 0으로 나누기 동작이 달라질 수 있습니다."],
+            ["0, NULL, 형식과 정밀도 경계에서 값·오류 및 반환 행을 대조하세요.",
+             "실제 계획의 Predicate·Seek Predicate 및 CPU·경과시간·논리적 읽기를 비교하세요."]),
+        "SQL011" => OptionalGuidance(patternKind),
         _ => null
     };
+
+    private static ImprovementSuggestion OptionalGuidance(string? patternKind) => Guidance(
+        patternKind == Rules.SearchPredicateRule.SentinelOptional
+            ? ["센티널이 조회 필터를 해제하도록 설계됐는지, 정상 데이터와 겹치는지 및 암시적 형변환을 확인하세요.",
+               "센티널 분기와 일반 값 분기의 선택도를 따로 확인하세요. OPPO의 NULL 기반 적격성과 별도로 검토합니다."]
+            : ["NULL과 실제 값 각각의 조회 범위와 선택도를 확인하세요.",
+               "SQL Server 2025 OPPO는 호환성 수준 170과 OPTIONAL_PARAMETER_OPTIMIZATION이 필요합니다. 실제 적용 여부는 계획에서 확인하세요.",
+               "로컬 변수, OPTION (RECOMPILE), ANSI_NULLS OFF 및 자동 매개변수화는 OPPO 검토 시 제외 조건입니다."],
+        ["분기를 바꾸면 NULL 처리와 결과 범위가 달라질 수 있습니다. 구문만으로 파라미터 관련 성능 원인을 확정할 수 없습니다.",
+         "IF 분기, 매개변수화된 동적 SQL, OPTION (RECOMPILE)은 각각 바인딩·보안과 컴파일 비용을 검토해야 합니다."],
+        ["필터를 해제하는 값, 일반 값과 경계값에서 반환 결과를 비교하세요.",
+         "실제 계획과 CPU·경과시간·논리적 읽기를 비교하세요. NULL 기반 분기는 해당 시 Dispatcher Plan과 Query Variant 기록을 확인하세요."]);
 
     private static ImprovementSuggestion Guidance(string[] preconditions, string[] risks, string[] steps)
         => new("guidance", null, preconditions, risks, steps, "high");

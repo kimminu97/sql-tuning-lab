@@ -64,7 +64,7 @@ function Field({ label, children, error }: {
   </div>;
 }
 
-export function TuningReportPanel({ analysis, plan, comparison, scope, project = null, hasSessionWork = false, onOpen,
+export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, scope, project = null, hasSessionWork = false, onOpen,
   planEvidence = noPlanEvidence, sqlScope = scope }: ReportSources & {
   scope: object; project?: LocalProject | null; hasSessionWork?: boolean; onOpen?: (project: LocalProject) => void;
   planEvidence?: SideMap<PlanEvidence | null>; sqlScope?: object;
@@ -108,9 +108,9 @@ export function TuningReportPanel({ analysis, plan, comparison, scope, project =
   const comparisonSnapshot = comparison?.snapshot ?? null;
   const currentSnapshot = useMemo(() => captureSnapshot(analysis, plan, comparisonSnapshot, applicationVersion,
     new Date().toISOString()), [analysis, plan, comparisonSnapshot]);
-  const report = useMemo(() => buildReport({ title, purpose, memo, authoredAt }, { analysis, plan, comparison,
+  const report = useMemo(() => buildReport({ title, purpose, memo, authoredAt }, { analysis, plan, comparison, sqlPlanLinks,
     archive: project ? { snapshot: past, needsSources } : undefined }, measurements, observed, association, representative, exportCorrelation),
-  [title, purpose, memo, authoredAt, analysis, plan, comparison, project, past, needsSources, measurements, observed, association, representative,
+  [title, purpose, memo, authoredAt, analysis, plan, comparison, sqlPlanLinks, project, past, needsSources, measurements, observed, association, representative,
     exportCorrelation]);
   const ready = reviewed === report && !observed.invalid;
 

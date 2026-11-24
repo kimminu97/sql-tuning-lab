@@ -8,7 +8,7 @@ import { describeLink, linkLabels, planStatementLabel, SqlPlanLinkPanel, sqlStat
 import { useSqlPlanLinks, type PlanUpload } from './useSqlPlanLinks';
 import type { AnalysisResult, Finding } from './types/analysis';
 import { TuningReportPanel } from './components/TuningReportPanel';
-import type { ComparisonReport } from './report/reportSources';
+import { searchRuleIds, type ComparisonReport, type SqlPlanLinkKind } from './report/reportSources';
 import type { LocalProject } from './project/localProject';
 import type { PlanEvidence, SideMap } from './statistics/planStatistics';
 
@@ -40,6 +40,14 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const sqlScope = useMemo(() => ({}), [sql]);
   const links = useSqlPlanLinks(sql, analysis, upload);
   const session = links.current;
+  const reportSqlPlanLinks = useMemo(() => {
+    if (!session?.analysis.findings.some(finding => searchRuleIds.has(finding.ruleId))) return undefined;
+    const connected = new Map<string, SqlPlanLinkKind>();
+    for (const [key, match] of session.automatic)
+      if (match.status === 'automatic' && match.planStatementKey) connected.set(key, 'automatic');
+    for (const key of session.manual.keys()) connected.set(key, 'manual');
+    return connected;
+  }, [session]);
   const navigation = openLink && session && openLink.analysis === session.analysis && openLink.upload === session.upload &&
     links.linkFor(openLink.sqlStatementKey).planStatementKey === openLink.planStatementKey ? openLink : null;
 
@@ -133,6 +141,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
         onReview={navigation ? review => links.markOperator(navigation.sqlStatementKey, review) : undefined} />
       <PlanComparisonPanel onReport={setComparisonReport} onInputChange={changeComparisonInput} onEvidence={setPlanEvidence} />
       <TuningReportPanel analysis={analysis} plan={upload?.result ?? null} comparison={comparisonReport} scope={reportScope}
+        sqlPlanLinks={reportSqlPlanLinks}
         project={project} hasSessionWork={sql !== startingSql || state.kind !== 'idle' || planInputs > 0} onOpen={openProject}
         planEvidence={planEvidence} sqlScope={sqlScope} />
     </main>

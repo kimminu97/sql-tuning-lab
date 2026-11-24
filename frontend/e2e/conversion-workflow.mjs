@@ -10,11 +10,11 @@ const activate = async (page, locator) => {
   await locator.focus();
   await page.keyboard.press('Enter');
 };
-const xmlAttribute = sql => sql.replace(/[&<>"\r\n]/g, c =>
+export const xmlAttribute = sql => sql.replace(/[&<>"\r\n]/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\r': '&#13;', '\n': '&#10;' }[c]));
 const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
-async function checkSelection(page, button, expected) {
+export async function checkSelection(page, button, expected) {
   await page.evaluate(() => navigator.clipboard.writeText('waiting for editor selection'));
   const start = performance.now();
   await activate(page, button);

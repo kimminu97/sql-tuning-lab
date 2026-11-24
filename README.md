@@ -165,6 +165,7 @@ Microsoft 공개 Showplan 검증은 SQL_TUNING_E2E_PUBLIC_PLAN에 보고서에�
 - SQL002는 WHERE 검색 조건의 컬럼 함수·형변환을, SQL003은 LIKE 상수 패턴의 선행 와일드카드를 찾습니다.
 - SQL004는 NOT IN 서브쿼리의 NULL 의미론을, SQL005는 한 WHERE 그룹의 OR 피연산자 3개 이상을, SQL006은 SELECT DISTINCT의 중복 제거를 검토 대상으로 표시합니다. [SQL001~006 탐지 범위와 예외](docs/analysis-rules.md)
 - SQL007은 `JOIN ... ON CAST(A.Code AS int) = B.Id`처럼 JOIN 비교의 피연산자에 있는 직접 컬럼 변환을 표시합니다. SQL008은 같은 SELECT 쿼리 블록의 WHERE·JOIN ON에서 구조가 같은 컬럼 변환이 2회 이상 나올 때 첫 위치와 횟수를 표시합니다. [SQL007·SQL008 탐지 범위와 제한](docs/phase9/static-conversion-rules-design.md)
+- SQL009는 검색 비교의 컬럼 NULL 처리, SQL010은 컬럼이 포함된 연산식, SQL011은 동일 변수의 NULL 또는 센티널 검사와 컬럼 등호 비교로 구성된 선택적 OR 그룹을 표시합니다. [SQL009~011 탐지 범위와 검증 근거](docs/phase10/search-predicate-rules-design.md)
 - 진단 범위는 1부터 시작하는 행과 UTF-16 열로 표현하며 끝 좌표는 범위에서 제외합니다. `O.*`는 한정자를 포함해 선택합니다. 편집하면 기존 결과와 진행 중인 요청이 무효화됩니다.
 - ScriptDom `TSql160Parser`는 SQL Server 2022 수준의 구문을 사용하며 인용 식별자 초기값은 켜짐입니다. 해당 문법에 없는 최신 구문과 `GO`를 제외한 SQLCMD 클라이언트 명령은 지원 범위 밖입니다. 문자열 내 동적 SQL과 DB 객체의 유효성은 분석하지 않습니다.
 - 분석은 로컬에서 이루어집니다. DB 연결, SQL 실행·재작성, 외부 AI 호출, 사용자 SQL 로깅 및 실제 성능 측정 기능은 제공하지 않습니다.
@@ -181,6 +182,17 @@ FROM dbo.SampleA AS A
 JOIN dbo.SampleB AS B ON CAST(A.Code AS int) = B.Id
 WHERE CAST(A.Code AS int) > 10 AND CAST(A.Code AS int) < 50;
 ```
+
+SQL009~011을 시험하려면 아래 예제를 입력한 뒤 **SQL 분석**을 누릅니다. 카드를 키보드나 마우스로 선택하면 `ISNULL`, 전체 연산식, 선택적 OR 그룹의 각 원문 범위가 강조됩니다. **적용 조건과 검증 체크리스트**에서 NULL 처리, 자료형, 실행계획과 변수 상태별 실측 검토 방법을 확인할 수 있습니다. 세 규칙은 검토 가이드를 제공하며, SQL011의 NULL 기반 가이드는 SQL Server 2025 OPPO 요건을 설명합니다.
+
+```sql
+SELECT Id
+FROM dbo.Sample
+WHERE ISNULL(Amount, 0) + 10 > @Minimum
+  AND (@AccountId IS NULL OR AccountId = @AccountId);
+```
+
+실행계획 문장을 연결하면 카드의 **관련 실행계획 열기**로 이동할 수 있습니다. Markdown·HTML에는 규칙별 진단 수, 검토 가이드, 문장 연결 수와 **미측정** 상태가 표시됩니다. 프로젝트 JSON V1/V2에는 진단 건수가 저장되며 다시 열면 **이전 분석 스냅샷**으로 표시됩니다. [사용법과 분석 제한](docs/phase10/search-predicate-rules-design.md)
 
 ## 개발 환경과 주요 버전
 

@@ -14,6 +14,8 @@ export type ReportBlock =
 export type ReportSource = { facts: ReportBlock[]; review: string[] };
 export type ComparisonReport = ReportSource & { scope: object; snapshot: ComparisonSnapshot };
 export type OperatorPair = { before: PlanOperator; after: PlanOperator };
+export type SqlPlanLinkKind = 'automatic' | 'manual';
+export const searchRuleIds: ReadonlySet<string> = new Set(['SQL009', 'SQL010', 'SQL011']);
 
 export const textBlock = (text: string): ReportBlock => ({ kind: 'text', text });
 export const tableBlock = (caption: string, headers: string[], rows: string[][]): ReportBlock =>
@@ -65,12 +67,17 @@ const ruleNotes = {
   SQL006: ['DISTINCT 발견', '중복 제거 요구사항과 유일성 제약 확인', '중복 및 집계·페이지 결과 변경 가능', '키별 중복과 계획의 중복 제거 연산 대조'],
   SQL007: ['JOIN ON 비교의 컬럼 명시적 형변환 발견', '양쪽 컬럼 자료형·Collation·인덱스 확인', 'NULL이나 변환 오류로 JOIN 결과 변경 가능', 'Predicate·Seek Predicate와 CPU·경과시간·논리적 읽기 대조'],
   SQL008: ['같은 쿼리 블록의 조건식에서 반복된 컬럼 형변환 그룹', '입력 형식과 변환 함수·자료형·style 대조', '식의 재구성에 따른 변환 오류·NULL·결과 변경 가능', '경계값과 실제 실행계획 및 실측값 대조'],
+  SQL009: ['검색 비교의 컬럼 NULL 처리 발견', '컬럼·함수 자료형, NULL 대체 의미와 계산 열 확인', '함수별 형식·NULL 허용 여부·평가 방식 및 잘림 차이', 'NULL·대체값 결과와 Predicate·Seek Predicate 대조'],
+  SQL010: ['검색 비교의 컬럼 연산식 발견', '숫자 연산·문자열 연결 여부 및 자료형·정밀도 확인', '변환, 정수 나눗셈, 반올림, NULL·오버플로·0 나눗셈 차이', '경계값·오류·반환 결과와 실제 계획 및 실측값 대조'],
+  SQL011: ['선택적 파라미터 검색 OR 그룹 발견', '필터 해제값, 선택도와 버전 확인. NULL형은 OPPO 적격성 확인', '분기·형식에 따른 결과 범위 차이와 재컴파일 비용', '변수 상태별 결과·계획과 CPU·경과시간·논리적 읽기 대조'],
 } as const;
 
-export function reportFromSql(analysis: AnalysisResult | null): ReportSource & { guidance?: ReportBlock } {
+export function reportFromSql(analysis: AnalysisResult | null, statementLinks?: ReadonlyMap<string, SqlPlanLinkKind>):
+  ReportSource & { guidance?: ReportBlock } {
   if (!analysis?.parseSucceeded) return { facts: [textBlock(noData)], review: [] };
   const facts: string[][] = [];
   const recommendations: string[][] = [];
+  const linkRows: string[][] = [];
   for (const rule of Object.keys(ruleNotes) as (keyof typeof ruleNotes)[]) {
     const found = analysis.findings.filter(finding => finding.ruleId === rule);
     if (!found.length) continue;
@@ -81,10 +88,16 @@ export function reportFromSql(analysis: AnalysisResult | null): ReportSource & {
       .filter(Boolean).join(' · ');
     facts.push([rule, description, String(found.length), '미측정']);
     recommendations.push([rule, suggestion, preconditions, risks, steps]);
+    if (searchRuleIds.has(rule)) {
+      const linked = found.map(finding => finding.statementKey ? statementLinks?.get(finding.statementKey) : undefined);
+      linkRows.push([rule, String(linked.filter(kind => kind === 'automatic').length),
+        String(linked.filter(kind => kind === 'manual').length), String(linked.filter(kind => kind === undefined).length)]);
+    }
   }
   return {
-    facts: facts.length ? [tableBlock('SQL 진단', ['규칙', '기록된 진단', '건수', '도구 실측'], facts)]
-      : [textBlock('정적 분석 완료 · SQL001~008 진단 없음')],
+    facts: facts.length ? [tableBlock('SQL 진단', ['규칙', '기록된 진단', '건수', '도구 실측'], facts),
+      ...(linkRows.length ? [tableBlock('검색 조건 진단의 실행계획 문장 연결', ['규칙', '자동', '사용자 지정', '미연결'], linkRows)] : [])]
+      : [textBlock('정적 분석 완료 · SQL001~011 진단 없음')],
     review: [],
     ...(recommendations.length ? { guidance: tableBlock('SQL 개선 검토', ['규칙', '제안 유형', '사전 조건', '의미적 위험', '검증 절차'], recommendations) } : {}),
   };

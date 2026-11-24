@@ -30,7 +30,7 @@ const project = () => makeProject(draft, identity, archive, updatedAt);
 test.each([1, 2])('keeps conversion counts and redacts SQL in V%i projects and both report formats', version => {
   const marker = 'SYNTHETIC_CONVERSION_SOURCE';
   const analysis: AnalysisResult = { parseSucceeded: true, parseErrors: [], disclaimer: marker,
-    findings: ['SQL007', 'SQL008', 'SQL008', 'SQL009'].map(ruleId => ({
+    findings: ['SQL007', 'SQL008', 'SQL008', 'SQL012'].map(ruleId => ({
       ruleId, severity: 'warning', title: marker, message: marker, suggestion: marker, verification: marker,
       requiresExecutionPlan: true, startLine: 1, startColumn: 1, endLine: 1, endColumn: 2,
     })) };
@@ -42,7 +42,7 @@ test.each([1, 2])('keeps conversion counts and redacts SQL in V%i projects and b
   const saved = makeProject(version === 2 ? selected : draft, identity, snapshot, updatedAt);
   expect(saved.schemaVersion).toBe(version);
   const serialized = JSON.stringify(saved);
-  expect(serialized).not.toMatch(/SYNTHETIC_CONVERSION_SOURCE|SQL009|Execution Times/);
+  expect(serialized).not.toMatch(/SYNTHETIC_CONVERSION_SOURCE|SQL012|Execution Times/);
   const history = validateProject(parseProjectJson(serialized)).content.snapshot!;
   expect(history.sql?.diagnostics).toEqual([{ name: 'SQL007', count: 1 }, { name: 'SQL008', count: 2 }]);
   const document = buildReport({ ...draft, authoredAt: createdAt }, { analysis, plan: null, comparison: null,
@@ -51,7 +51,39 @@ test.each([1, 2])('keeps conversion counts and redacts SQL in V%i projects and b
     expect(report).toContain('SQL007');
     expect(report).toContain('SQL008');
     expect(report).toContain('미측정');
-    expect(report).not.toMatch(/SYNTHETIC_CONVERSION_SOURCE|SQL009/);
+    expect(report).not.toMatch(/SYNTHETIC_CONVERSION_SOURCE|SQL012/);
+  }
+});
+
+test.each([1, 2])('round-trips search rule counts in V%i and exports only aggregate plan-link status', version => {
+  const marker = 'PRIVATE_SEARCH_SQL_PARAMETER_913579';
+  const analysis: AnalysisResult = { parseSucceeded: true, parseErrors: [], disclaimer: marker,
+    findings: [['SQL009', 'automatic-statement'], ['SQL010', 'manual-statement'], ['SQL011', marker]].map(([ruleId, statementKey]) => ({
+      ruleId, statementKey, severity: 'info', title: marker, message: marker, suggestion: marker, verification: marker,
+      requiresExecutionPlan: true, startLine: 1, startColumn: 1, endLine: 1, endColumn: 2,
+    })) };
+  const parsed = parseStatistics('SQL Server Execution Times:\nCPU time = 2 ms, elapsed time = 3 ms.');
+  const selected = { ...draft, ssms: { source: 'ssms-selected' as const, targetConfirmed: false,
+    conditions: emptyMeasurements.conditions, sides: summarizeRuns({ before: [{ id: 1, parsed,
+      timeLine: parsed.times[0].start, ioLines: new Set<number>(), confirmed: true, excluded: false }], after: [] }) } };
+  const snapshot = captureSnapshot(analysis, null, null, '0.1.0', createdAt)!;
+  const saved = makeProject(version === 2 ? selected : draft, identity, snapshot, updatedAt);
+  expect(saved.schemaVersion).toBe(version);
+  const serialized = JSON.stringify(saved);
+  expect(serialized).not.toMatch(/PRIVATE_SEARCH|913579|automatic-statement|manual-statement/);
+  const history = validateProject(parseProjectJson(serialized)).content.snapshot!;
+  expect(history.sql?.diagnostics).toEqual(['SQL009', 'SQL010', 'SQL011'].map(name => ({ name, count: 1 })));
+  const source: ReportSources = { analysis, plan: null, comparison: null, sqlPlanLinks: new Map([
+    ['automatic-statement', 'automatic'], ['manual-statement', 'manual'],
+  ]), archive: { snapshot: history, needsSources: false } };
+  const doc = buildReport({ ...draft, authoredAt: createdAt }, source, draft.measurements, evaluateMeasurements(draft.measurements), 'unlinked');
+  expect(doc.sections.flatMap(section => section.blocks).find(block =>
+    block.kind === 'table' && block.caption === '검색 조건 진단의 실행계획 문장 연결')).toMatchObject({
+    rows: [['SQL009', '1', '0', '0'], ['SQL010', '0', '1', '0'], ['SQL011', '0', '0', '1']],
+  });
+  for (const text of [toHtml(doc), toMarkdown(doc)]) {
+    for (const rule of ['SQL009', 'SQL010', 'SQL011']) expect(text).toContain(rule);
+    expect(text).not.toMatch(/PRIVATE_SEARCH|913579|automatic-statement|manual-statement/);
   }
 });
 
@@ -172,7 +204,7 @@ test('exports a restored snapshot only as historical text alongside separately a
   const report = buildReport({ ...restored, authoredAt: imported.createdAt }, sources, restored.measurements,
     evaluateMeasurements(restored.measurements), 'reconnect');
   expect(report.sections.find(section => section.title.includes('SQL 정적 분석'))?.blocks)
-    .toEqual([{ kind: 'text', text: '정적 분석 완료 · SQL001~008 진단 없음' }]);
+    .toEqual([{ kind: 'text', text: '정적 분석 완료 · SQL001~011 진단 없음' }]);
   const html = toHtml(report);
   expect(html).toContain('현재 세션에서 분석됨');
   expect(html).toContain('저장된 프로젝트 기록');

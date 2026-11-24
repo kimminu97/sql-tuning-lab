@@ -7,12 +7,12 @@ internal abstract class AnalysisRule : TSqlFragmentVisitor
     public List<Finding> Findings { get; } = [];
 
     protected void Report(TSqlFragment node, string ruleId, string severity, string title,
-        string message, string suggestion, string verification, string? candidateSql = null)
+        string message, string suggestion, string verification, string? candidateSql = null, string? patternKind = null)
         => Report(node.StartLine, node.StartColumn, node.ScriptTokenStream[node.LastTokenIndex],
-            ruleId, severity, title, message, suggestion, verification, candidateSql);
+            ruleId, severity, title, message, suggestion, verification, candidateSql, patternKind);
 
     protected void Report(int startLine, int startColumn, TSqlParserToken lastToken, string ruleId, string severity,
-        string title, string message, string suggestion, string verification, string? candidateSql = null)
+        string title, string message, string suggestion, string verification, string? candidateSql = null, string? patternKind = null)
     {
         var endLine = lastToken.Line;
         var endColumn = lastToken.Column;
@@ -35,7 +35,8 @@ internal abstract class AnalysisRule : TSqlFragmentVisitor
         Findings.Add(new(ruleId, severity, title, message,
             startLine, startColumn, endLine, endColumn, suggestion, true, verification)
         {
-            Improvement = ImprovementGuidance.Create(ruleId, candidateSql)
+            Improvement = ImprovementGuidance.Create(ruleId, candidateSql, patternKind),
+            PatternKind = patternKind
         });
     }
 }

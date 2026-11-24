@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.SqlServer.TransactSql.ScriptDom;
 using SqlTuningLab.Core.Rules;
 
@@ -9,6 +10,8 @@ public record Finding(string RuleId, string Severity, string Title, string Messa
 {
     public ImprovementSuggestion? Improvement { get; init; }
     public string? StatementKey { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PatternKind { get; init; }
 }
 public record SyntaxError(string Message, int Line, int Column);
 public record AnalysisResult(bool ParseSucceeded, IReadOnlyList<Finding> Findings,
@@ -35,7 +38,8 @@ public static class SqlAnalyzer
         AnalysisRule[] rules =
         [
             new SelectStarRule(), new ColumnFunctionRule(), new LeadingWildcardLikeRule(),
-            new NotInSubqueryRule(), new MultipleOrRule(), new SelectDistinctRule(), new ConditionConversionRule()
+            new NotInSubqueryRule(), new MultipleOrRule(), new SelectDistinctRule(), new ConditionConversionRule(),
+            new SearchPredicateRule()
         ];
         foreach (var rule in rules)
             fragment.Accept(rule);

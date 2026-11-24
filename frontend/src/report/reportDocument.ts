@@ -17,6 +17,7 @@ export type ReportSources = {
   analysis: AnalysisResult | null;
   plan: PlanResult | null;
   comparison: ComparisonReport | null;
+  sqlPlanLinks?: Parameters<typeof reportFromSql>[1];
   archive?: { snapshot: AnalysisSnapshot | null; needsSources: boolean };
 };
 
@@ -35,7 +36,7 @@ export function measurementLink(scope: object, linked: object | null): Measureme
 export function buildReport(draft: DraftIdentity, sources: ReportSources, measurements: Measurements,
   observed: ReturnType<typeof evaluateMeasurements>, association: MeasurementLink, ssms?: ReportSsms,
   correlation?: ReportBlock[]): ReportDocument {
-  const sql = reportFromSql(sources.analysis);
+  const sql = reportFromSql(sources.analysis, sources.sqlPlanLinks);
   const plan = reportFromPlan(sources.plan);
   const included = [sources.analysis ? 'SQL 정적 분석' : '', sources.plan ? '실행계획 파일' : '',
     sources.comparison ? '전후 실행계획 비교' : ''].filter(Boolean);

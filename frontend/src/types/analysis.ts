@@ -25,6 +25,7 @@ export interface Finding extends SqlRange {
   verification: string;
   improvement?: ImprovementSuggestion | null;
   statementKey?: string | null;
+  patternKind?: 'nullOptionalPredicate' | 'sentinelOptionalPredicate';
 }
 
 export interface SqlStatementSpan extends SqlRange {
