@@ -1,7 +1,8 @@
 
 import type { PlanOperator, PlanResult, PlanStatement, QueryPlan } from '../api/executionPlanApi';
 import type { AnalysisResult } from '../types/analysis';
-import { cardinalityHoldLabels, comparePlanDiagnostics, planRuleIds, planRuleNames, summarizePlanDiagnostics } from '../planDiagnostics';
+import { cardinalityHoldLabels, comparePlanDiagnostics, planRuleNames, recordedPlanRules, summarizePlanDiagnostics } from '../planDiagnostics';
+import { advancedComparisonRows, advancedPlanSummary, unsigned } from '../advancedPlanEvidence';
 import type { MatchRow } from '../components/operatorMatching';
 import type { ComparisonRow, operatorMetrics, statementMetrics } from '../components/planComparisonMetrics';
 import { compareCounts, countNames as counts, physicalTypes as allowedPhysical, snapshotRuntime, warningKinds as allowedWarnings,
@@ -126,10 +127,19 @@ export function reportFromPlan(plan: PlanResult | null): ReportSource {
   const opCounts = counts(ops.map(operator => allowed(operator.physicalOp, physicalTypes)));
   const warningCounts = counts(warnings.map(warning => allowed(warning.kind, warningKinds)));
   const diagnostics = summarizePlanDiagnostics(plan.statements);
+  const rules = recordedPlanRules(diagnostics.count);
+  const advanced = advancedPlanSummary(plan.statements.flatMap(statement => statement.diagnostics ?? []));
   const scoped = plan.statements.filter(statement => statement.diagnostics?.length).map(statement => {
     const item = summarizePlanDiagnostics([statement]);
-    return [statementName(statement), ...planRuleIds.map(rule => String(item.count[rule])), item.evidence.join(' · ')];
+    return [statementName(statement), ...rules.map(rule => String(item.count[rule])), item.evidence.join(' · ')];
   });
+  const grants = plan.statements.flatMap(statement => (statement.diagnostics ?? []).flatMap(item => {
+    if (item.evidenceType !== 'memory-grant' || !item.memoryGrant) return [];
+    const values = item.memoryGrant.recordedMetrics;
+    return [[statementName(statement) + ' · 계획 ' + safeNumber(statement.queryPlans?.find(query => query.planKey === item.planKey)?.planIndex),
+      ...['RequestedMemory', 'GrantedMemory', 'MaxUsedMemory'].map(field => unsigned(values[field]) ?? missing),
+      item.memoryGrant.completedRuntimeEvidence ? '실행 완료 근거 있음' : '계산 보류 · 실행 완료 근거 부족']];
+  }));
   return {
     facts: [
       textBlock('파일 분석됨 · 문장 ' + plan.statements.length + '개 · RelOp ' + ops.length + '개 · ' + runtime),
@@ -138,12 +148,18 @@ export function reportFromPlan(plan: PlanResult | null): ReportSource {
       ...(opCounts.size ? [tableBlock('물리 연산자', ['유형', '개수'], [...opCounts].map(([name, count]) => [name, String(count)]))] : []),
       ...(warningCounts.size ? [tableBlock('XML 경고', ['유형', '개수'], [...warningCounts].map(([name, count]) => [name, String(count)]))] : []),
       ...(diagnostics.available ? [
-        tableBlock('계획 진단 요약', ['규칙', '검토 대상', '건수', '성능 영향'], planRuleIds.map(rule =>
+        tableBlock('계획 진단 요약', ['규칙', '검토 대상', '건수', '성능 영향'], rules.map(rule =>
           [rule, planRuleNames[rule], String(diagnostics.count[rule]), '미측정'])),
         textBlock('행 수 비교 보류 ' + diagnostics.held + '개' + (diagnostics.held
           ? ' · ' + diagnostics.holds.map(([code, count]) => cardinalityHoldLabels[code] + ' ' + count + '개').join(', ') : '')),
-        ...(scoped.length ? [tableBlock('계획 진단이 기록된 문장', ['문장', ...planRuleIds, '근거 유형'], scoped)] : []),
+        ...(scoped.length ? [tableBlock('계획 진단이 기록된 문장', ['문장', ...rules, '근거 유형'], scoped)] : []),
       ] : []),
+      ...(grants.length ? [tableBlock('메모리 부여 XML 기록', ['범위', '요청 (KB)', '부여 (KB)', '최대 사용 (KB)', '기록 상태'], grants)] : []),
+      ...(advanced.keyLookups || advanced.ridLookups ? [textBlock(
+        `PLAN005 · Key Lookup ${advanced.keyLookups}건 · RID Lookup ${advanced.ridLookups}건 · 단일 작업자 실행 횟수 기록 ${advanced.recordedLookups}건`)] : []),
+      ...(advanced.stats || advanced.statsWarnings ? [textBlock(
+        `PLAN006 · 사용 통계 기록 ${advanced.stats}건 · 통계 XML 경고 ${advanced.statsWarnings}건`)] : []),
+      ...(advanced.held ? [textBlock(`메모리·Lookup 및 통계의 계산·형식 판단 보류 ${advanced.held}건`)] : []),
     ],
     review: [...(indexes ? ['Missing Index 기록의 기존 인덱스와 중복 및 쓰기 비용을 확인하세요.'] : []),
       ...planDiagnosticReview(diagnostics.count)],
@@ -154,10 +170,13 @@ const planRecommendations = {
   PLAN001: 'PLAN001 · 실제 자료형과 Collation, Seek Predicate 및 CPU·IO를 같은 실행 조건에서 대조하세요.',
   PLAN002: 'PLAN002 · 같은 RelOp의 Memory Grant·사용량, 행 수와 tempdb 부하를 확인하세요.',
   PLAN003: 'PLAN003 · 비교 기준과 통계·입력 분포, 파라미터 및 Predicate를 확인하세요.',
+  PLAN004: 'PLAN004 · 같은 QueryPlan의 작업 메모리, Spill, 추정·실제 행 수와 동시 실행을 검토하세요.',
+  PLAN005: 'PLAN005 · Lookup 실행 횟수 및 RelOp 읽기량, 반환 컬럼과 기존 인덱스를 검토하세요.',
+  PLAN006: 'PLAN006 · 계획 기록 시점의 통계·샘플링, 데이터 분포와 추정 행 수를 검토하세요.',
 };
 
 function planDiagnosticReview(count: Record<keyof typeof planRecommendations, number>) {
-  return planRuleIds.filter(rule => count[rule] > 0).map(rule => planRecommendations[rule]);
+  return recordedPlanRules(count).filter(rule => count[rule] > 0).map(rule => planRecommendations[rule]);
 }
 
 function statementName(statement?: PlanStatement) {
@@ -202,6 +221,7 @@ export function reportFromComparison(input: {
     after.warnings.map(warning => allowed(warning.kind, warningKinds)));
   const matchCounts = counts(matches?.map(match => match.status) ?? []);
   const diagnostics = comparePlanDiagnostics(before, after);
+  const advanced = advancedComparisonRows(before, after, beforePlan, afterPlan, selected, confirmed);
   const snapshot: ComparisonSnapshot = {
     mode: manual ? 'manual' : 'automatic', operators: comparedPhysical,
     costs: { before: before.estimatedCost, after: after.estimatedCost },
@@ -229,6 +249,8 @@ export function reportFromComparison(input: {
             ? ' · ' + item.holds.map(([code, count]) => cardinalityHoldLabels[code] + ' ' + count + '개').join(', ') : '') : '계획 진단 정보 없음'))),
     ] : []),
     textBlock('선택 QueryPlan · 전 ' + safeNumber(beforePlan?.planIndex) + ' / 후 ' + safeNumber(afterPlan?.planIndex)),
+    ...(advanced.length ? [tableBlock('메모리·Lookup·통계 전후 기록', changeHeaders,
+      advanced.map(row => [row.label, row.before ?? missing, row.after ?? missing, row.change]))] : []),
     textBlock(matches === null ? '구조적 대응 후보 계산 보류 · 비교 가능한 QueryPlan 구조 없음'
       : '구조적 대응 후보 ' + (matchCounts.get('candidate') ?? 0) + '건 · 대응 불확실 ' +
         (matchCounts.get('uncertain') ?? 0) + '건 · 전용 ' + (matchCounts.get('before-only') ?? 0) +

@@ -45,16 +45,47 @@ export interface PlanOperator {
     executionMode?: 'Row' | 'Batch';
     cpuTimeMs?: string | null;
     elapsedTimeMs?: string | null;
+    actualLogicalReads?: string | null;
+    actualPhysicalReads?: string | null;
+    actualReadAheads?: string | null;
   }[];
 }
 
-export type PlanDiagnosticRule = 'PLAN001' | 'PLAN002' | 'PLAN003';
+export type PlanDiagnosticRule = 'PLAN001' | 'PLAN002' | 'PLAN003' | 'PLAN004' | 'PLAN005' | 'PLAN006';
+export type MemoryGrantEvidence = {
+  recordedMetrics: Record<string, string>;
+  completedRuntimeEvidence: boolean;
+  usagePercent: string | null;
+  grantedMinusUsedKb: string | null;
+  grantedPercentOfRequest: string | null;
+  feedbackStatus: string | null;
+  warningKind: string | null;
+  holdReason: string | null;
+};
+export type LookupEvidence = {
+  kind: 'Key Lookup' | 'RID Lookup';
+  executions: string | null;
+  rows: string | null;
+  rowsRead: string | null;
+  logicalReads: string | null;
+  physicalReads: string | null;
+  readAheads: string | null;
+  rowsPerExecution: string | null;
+  logicalReadsPerExecution: string | null;
+  holdReason: string | null;
+  parentNestedLoopsKey: string | null;
+};
+export type StatisticsEvidence = {
+  records: { modificationCount: string | null; samplingPercent: number | null; lastUpdate: string | null }[];
+  warningKind: 'ColumnsWithNoStatistics' | 'ColumnsWithStaleStatistics' | null;
+  columnCount: number | null;
+};
 export interface PlanDiagnostic {
   diagnosticId: string;
   ruleId: PlanDiagnosticRule;
   ruleName: string;
-  category: 'conversion' | 'spill' | 'cardinality';
-  evidenceType: 'xml-warning' | 'scalar-expression' | 'runtime-cardinality';
+  category: 'conversion' | 'spill' | 'cardinality' | 'memory-grant' | 'lookup' | 'statistics';
+  evidenceType: 'xml-warning' | 'scalar-expression' | 'runtime-cardinality' | 'memory-grant' | 'lookup-operator' | 'statistics-usage';
   evidenceStatus: 'recorded' | 'unsupported-format' | 'comparable';
   description: string;
   verificationSteps: string[];
@@ -63,6 +94,11 @@ export interface PlanDiagnostic {
   planKey: string | null;
   operatorKey: string | null;
   isPerformanceMeasured: false;
+  evidenceScope?: 'statement' | 'query-plan' | 'relop';
+  severity?: 'warning' | 'info';
+  memoryGrant?: MemoryGrantEvidence;
+  lookup?: LookupEvidence;
+  statistics?: StatisticsEvidence;
   convertIssue?: 'Seek Plan' | 'Cardinality Estimate';
   scalarSource?: 'convert-attribute' | 'scalar-string';
   spillRecords?: { kind: string; counters: Record<string, string> }[];

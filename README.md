@@ -63,6 +63,16 @@ npm.cmd run dev
 
 전후 비교와 보고서에서 선택한 문장의 기록 건수 변화를 확인할 수 있습니다. SSMS 실측값은 수집 범위와 단위를 함께 검토하세요. 기록된 근거의 성능 영향은 미측정입니다. [PLAN001~003 지원 범위와 검증 절차](docs/phase9/showplan-diagnostics-design.md)
 
+### PLAN004~006 확인하기
+
+`.sqlplan`을 올린 뒤 **계획 진단 규칙**에서 확인할 항목을 고르고 **근거 및 검토 절차**를 펼칩니다. 카드를 선택하면 해당 문장·QueryPlan 또는 Lookup 연산자로 이동합니다.
+
+- **PLAN004**는 요청·부여·최대 사용 KB, 부여 대기, 피드백과 XML 경고를 표시합니다. 실행 완료 근거가 충분할 때 비율을 계산합니다.
+- **PLAN005**는 Key Lookup과 RID Lookup의 기록된 실행 횟수, 반환 행과 읽기량을 보여 줍니다. 병렬·누락 카운터의 평균은 보류합니다. 전후 런타임 차이를 검토하려면 같은 Lookup 유형을 선택해 대응을 직접 확인하세요.
+- **PLAN006**은 사용 통계, 샘플링·변경 카운터·갱신 시각과 XML 경고를 표시합니다. 샘플링과 변경 기록만으로 현재 DB의 통계 품질을 확정할 수 없습니다.
+
+전후 비교와 SSMS 통합 분석에는 범위별 기록이 표시됩니다. RelOp의 읽기와 SSMS 테이블 읽기는 각각의 범위에서 검토하세요. 보고서와 프로젝트는 원본과 개체명을 제외한 요약을 제공합니다. [세부 규칙, 보류 기준과 공개 Showplan 검증](docs/phase10/memory-lookup-statistics-diagnostics-design.md)
+
 ## SQL 진단과 실행계획 연결
 
 1. 편집기에 `SELECT * FROM dbo.LinkSample`을 입력하고 **SQL 분석**을 누릅니다. [문장 연결용 합성 실행계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/link-2022.sqlplan)을 엽니다.

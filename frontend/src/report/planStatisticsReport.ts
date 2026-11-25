@@ -78,6 +78,15 @@ export function correlationBlocks(model: Correlation) {
           planRuleIds.map(rule => [rule, planValue(before?.diagnosticCounts?.[rule]), planValue(after?.diagnosticCounts?.[rule])])),
         textBlock('계획 진단의 성능 영향은 미측정입니다. SSMS 값은 사용자가 선택한 실행 기록입니다.'),
       ] : []),
+      ...([before, after].some(item => item?.advanced && (item.advanced.grants || item.advanced.keyLookups ||
+        item.advanced.ridLookups || item.advanced.stats || item.advanced.statsWarnings)) ? [
+        tableBlock('선택 QueryPlan 메모리·Lookup·통계 XML 기록', ['항목', '튜닝 전', '튜닝 후'],
+          ([['grantedKb', '부여 메모리 (KB)'], ['maxUsedKb', '최대 사용 메모리 (KB)'], ['keyLookups', 'Key Lookup'],
+            ['ridLookups', 'RID Lookup'], ['recordedLookups', '실행 횟수 기록을 확인한 Lookup'],
+            ['stats', '사용 통계 기록'], ['statsWarnings', '통계 XML 경고']] as const).map(([key, label]) =>
+            [label, planValue(before?.advanced?.[key]), planValue(after?.advanced?.[key])])),
+        textBlock('Lookup의 RelOp 읽기와 SSMS 테이블 읽기는 각각 별도 수집 범위입니다. 표의 기록으로 성능 차이의 원인을 판정할 수 없습니다.'),
+      ] : []),
       textBlock('Showplan 런타임 차이는 이 화면에서 보류합니다. 연산자 비교 화면에서 각 작업자와 기존 비교 기준을 확인하세요.'),
     ] : [textBlock('선택한 Showplan 자료 없음')]),
     { kind: 'list' as const, items: [

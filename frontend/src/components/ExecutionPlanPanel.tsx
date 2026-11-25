@@ -38,10 +38,18 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview, target
   } : undefined;
   const start = page * pageSize;
   useLayoutEffect(() => {
-    if (!target || !target.operatorKey) return;
+    if (!target?.planKey) return;
     const index = statement.queryPlans?.findIndex(query => query.planKey === target.planKey) ?? -1;
     if (index < 0) return;
     const query = statement.queryPlans![index];
+    if (!target.operatorKey) {
+      setSelectedPlan(index);
+      setSelectedOperator(undefined);
+      setPage(0);
+      setMode('list');
+      heading.current?.focus();
+      return;
+    }
     const position = query.operatorKeys.indexOf(target.operatorKey);
     if (position < 0) return;
     setSelectedPlan(index);
@@ -141,8 +149,9 @@ function PlanSummary({ result, navigation, reviewed, onReview }: { result: PlanR
     const index = result.statements.findIndex(item => item.statementKey === diagnostic.statementKey);
     if (index < 0) return;
     setSelected(index);
-    setTarget(diagnostic.operatorKey ? { ...diagnostic } : null);
-    if (!diagnostic.operatorKey) {
+    const navigateQuery = diagnostic.planKey && (diagnostic.operatorKey || diagnostic.evidenceScope === 'query-plan');
+    setTarget(navigateQuery ? { ...diagnostic } : null);
+    if (!navigateQuery) {
       setMode('list');
       statementPicker.current?.focus();
     }

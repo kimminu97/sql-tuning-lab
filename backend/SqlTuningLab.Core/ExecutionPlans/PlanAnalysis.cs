@@ -72,6 +72,12 @@ public record PlanWorkerCounter(int? Thread, int? BrickId, string? ActualRows, s
     public string? CpuTimeMs { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ElapsedTimeMs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActualLogicalReads { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActualPhysicalReads { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActualReadAheads { get; init; }
 }
 public record PlanWarning(int? NodeId, string Kind);
 public record PlanDiagnostic(string DiagnosticId, string RuleId, string RuleName, string Category,
@@ -87,7 +93,28 @@ public record PlanDiagnostic(string DiagnosticId, string RuleId, string RuleName
     public IReadOnlyList<PlanSpillRecord>? SpillRecords { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PlanCardinalityEvidence? Cardinality { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EvidenceScope { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Severity => EvidenceScope is null ? null : EvidenceType == "xml-warning" ? "warning" : "info";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PlanMemoryEvidence? MemoryGrant { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PlanLookupEvidence? Lookup { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PlanStatisticsEvidence? Statistics { get; init; }
 }
+
+public record PlanMemoryEvidence(IReadOnlyDictionary<string, string> RecordedMetrics, bool CompletedRuntimeEvidence,
+    string? UsagePercent, string? GrantedMinusUsedKb, string? GrantedPercentOfRequest, string? FeedbackStatus,
+    string? WarningKind, string? HoldReason);
+
+public record PlanLookupEvidence(string Kind, string? Executions, string? Rows, string? RowsRead,
+    string? LogicalReads, string? PhysicalReads, string? ReadAheads, string? RowsPerExecution,
+    string? LogicalReadsPerExecution, string? HoldReason, string? ParentNestedLoopsKey);
+
+public record PlanStatisticsRecord(string? ModificationCount, double? SamplingPercent, string? LastUpdate);
+public record PlanStatisticsEvidence(IReadOnlyList<PlanStatisticsRecord> Records, string? WarningKind, int? ColumnCount);
 
 public record PlanSpillRecord(string Kind, IReadOnlyDictionary<string, string> Counters);
 public record PlanCardinalityEvidence(double EstimatedRowsPerExecution, string ActualRows,

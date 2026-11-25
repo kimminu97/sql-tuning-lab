@@ -4,7 +4,7 @@ import { comparisonModes, counterStates, holdReasons, operatorLabels, ruleIds, r
   type AnalysisSnapshot } from './analysisSnapshot';
 import { hasSideValues, hasSsmsValues, maxRuns, runStates, type SsmsSummary } from '../statistics/ssmsMeasurements';
 import { maxCounter, maxMessageBytes, maxRecords } from '../statistics/ssmsParser';
-import { cardinalityHoldCodes, planRuleIds, spillKinds } from '../planDiagnostics';
+import { cardinalityHoldCodes, planRuleIds, spillKinds, statWarningKinds } from '../planDiagnostics';
 
 export const projectFormat = 'sql-tuning-lab-project';
 export const projectVersion = 2;
@@ -182,7 +182,7 @@ function validateSnapshot(value: unknown) {
       const details = shape(plan.diagnostics, ['rules', 'warnings', 'holds']);
       validateCountRows(details.rules, planRuleIds, ['count']);
       validateCountRows(details.holds, cardinalityHoldCodes, ['count']);
-      const warnings = [...spillKinds, 'PlanAffectingConvert'];
+      const warnings = [...spillKinds, ...statWarningKinds, 'PlanAffectingConvert', 'MemoryGrantWarning'];
       if (!Array.isArray(details.warnings) || details.warnings.length > warnings.length ||
         new Set(details.warnings).size !== details.warnings.length) invalid();
       for (const warning of details.warnings) enumValue(warning, warnings);

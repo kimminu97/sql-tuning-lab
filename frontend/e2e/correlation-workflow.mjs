@@ -15,7 +15,7 @@ const linkGroup = (page, side) => integration(page).getByRole('group', { name: '
 const linkState = (page, side, state) => linkGroup(page, side).getByRole('status').filter({ hasText: state }).waitFor();
 const link = (page, side) => linkGroup(page, side).getByRole('button', { name: '튜닝 ' + side + ' 현재 계획·회차 연결' }).click();
 
-async function showIntegration(page) {
+export async function showIntegration(page) {
   const start = performance.now();
   const summary = report(page).getByText('실행계획 · SSMS 통합 분석', { exact: true });
   await summary.focus();
@@ -25,7 +25,7 @@ async function showIntegration(page) {
   return performance.now() - start;
 }
 
-async function selectRun(page, text, side = null, withIo = true) {
+export async function selectRun(page, text, side = null, withIo = true) {
   const region = measurements(page);
   if (side) await region.getByRole('button', { name: '튜닝 ' + side + ' 회차 추가', exact: true }).click();
   await region.getByLabel('SSMS 메시지', { exact: true }).fill(text);
@@ -39,8 +39,8 @@ async function selectRun(page, text, side = null, withIo = true) {
   await region.getByRole('checkbox', { name: /^선택한 기록이 이 회차/ }).check();
 }
 
-const confirmScope = page => measurements(page).getByRole('checkbox', { name: /^튜닝 전후 선택한 회차/ }).check();
-const adopt = page => measurements(page).getByRole('button', { name: 'SSMS 집계를 대표 측정값으로 선택' }).click();
+export const confirmScope = page => measurements(page).getByRole('checkbox', { name: /^튜닝 전후 선택한 회차/ }).check();
+export const adopt = page => measurements(page).getByRole('button', { name: 'SSMS 집계를 대표 측정값으로 선택' }).click();
 
 export async function checkCorrelation(stack, page, t) {
   const calls = [];

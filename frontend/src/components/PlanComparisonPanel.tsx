@@ -10,6 +10,7 @@ import { OperatorMatchingPanel } from './OperatorMatchingPanel';
 import { reportFromComparison, reportWaitingForStatements, type ComparisonReport, type OperatorPair } from '../report/reportSources';
 import { planEvidence, type PlanEvidence, type SideMap } from '../statistics/planStatistics';
 import { cardinalityHoldLabels, comparePlanDiagnostics } from '../planDiagnostics';
+import { advancedComparisonRows } from '../advancedPlanEvidence';
 
 const sideLabels = { before: '튜닝 전', after: '튜닝 후' };
 const sides = ['before', 'after'] as const;
@@ -245,6 +246,9 @@ function ComparedStatements({ before, after, manual, onReport, files, onEvidence
   const [afterNode, setAfterNode] = useState(() => initialEvidence.after?.file === files.after
     ? initialOperator(after, afterQuery, initialEvidence.after) : null);
   const [confirmed, setConfirmed] = useState<OperatorPair[]>([]);
+  const advanced = useMemo(() => advancedComparisonRows(before, after, beforeQuery, afterQuery,
+    beforeNode && afterNode ? { before: beforeNode, after: afterNode } : undefined, confirmed),
+  [before, after, beforeQuery, afterQuery, beforeNode, afterNode, confirmed]);
   const leftOperators = useMemo(() => indexedOperators(before), [before]);
   const rightOperators = useMemo(() => indexedOperators(after), [after]);
   const matches = useMemo(() => beforeQuery && afterQuery
@@ -336,6 +340,7 @@ function ComparedStatements({ before, after, manual, onReport, files, onEvidence
           change: '비교 보류 · 수집 조건 미확인' },
       ]} />
       <h3>사용자 지정 연산자 비교</h3>
+      {!!advanced.length && <ComparisonTable label="메모리·Lookup·통계 전후 기록" rows={advanced} />}
       <p>두 연산자의 논리적 대응과 실행 조건은 직접 확인해야 합니다.</p>
       {comparison && beforeNode && afterNode && <>
         <ComparisonTable label="선택 연산자 구조 변화" resultHeading="비교 결과"

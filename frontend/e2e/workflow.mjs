@@ -7,6 +7,7 @@ import { planDiagnosticsScale, planDiagnosticsWorkflow, publicPlanDiagnostics } 
 import { measureDenseDiagnostics, verifyGoldenNavigation } from './validation-workflow.mjs';
 import { searchPredicateScale, searchPredicateWorkflow } from './search-predicate-workflow.mjs';
 import { findingPagesWorkflow, sharedFindingLocations } from './finding-pages-workflow.mjs';
+import { advancedIntegrationWorkflow, advancedScaleWorkflow, lookupWorkflow, memoryGrantWorkflow, statisticsRecordWorkflow } from './advanced-plan-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -28,7 +29,7 @@ after(async () => {
   if (!stack) return;
   try {
     // This suite sends synthetic source only. Neither transfer bodies nor parse errors may be logged with it.
-    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
+    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
   } finally { await stack.stop(); }
 });
 const e2e = (name, scenario, viewport) => test(name, { timeout: 60_000 }, t => withPage(stack, (page, context) =>
@@ -305,6 +306,13 @@ e2e('26 long search predicates at 360px, keyboard and outdated API results', (pa
 e2e('27 1088 diagnostics across every page, keyboard navigation and full exports', page =>
   findingPagesWorkflow(stack, page), { width: 360, height: 850 });
 e2e('28 shared UTF-16 finding locations, source preservation and analysis reset', sharedFindingLocations);
+e2e('29 memory grant evidence, warnings and scope navigation', memoryGrantWorkflow, { width: 360, height: 850 });
+e2e('30 Lookup reads, duplicate node IDs, graph and confirmed comparison', lookupWorkflow);
+e2e('31 statistics records, explicit warning, filtering and legacy absence', statisticsRecordWorkflow);
+e2e('32 advanced diagnostics, SSMS scope, safe downloads and restored snapshot', page =>
+  advancedIntegrationWorkflow(stack, page), { width: 360, height: 850 });
+e2e('33 advanced diagnostics scale, deferred statistics and graph focus', (page, context, t) =>
+  advancedScaleWorkflow(page, t), { width: 360, height: 850 });
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

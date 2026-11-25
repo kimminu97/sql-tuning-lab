@@ -161,8 +161,10 @@ public static class ShowplanParser
                 statement.MissingIndexes.Add(new((string?)missing.Attribute("Database"),
                     (string?)missing.Attribute("Schema"), (string?)missing.Attribute("Table"), Number(group, "Impact"),
                     Columns(missing, "EQUALITY"), Columns(missing, "INEQUALITY"), Columns(missing, "INCLUDE")));
+        var start = statement.Operators.Count;
         foreach (var root in element.Elements(Ns + "RelOp"))
             ReadRelOp(root, statement, plan, null, false, token, evidence);
+        AdvancedPlanDiagnostics.ReadQueryRecords(element, statement, plan, start);
     }
 
     private static void ReadRelOp(XElement element, PlanStatement statement, PlanQuery plan, PlanOperator? parent,
@@ -184,6 +186,8 @@ public static class ShowplanParser
         plan.OperatorKeys.Add(op.OperatorKey);
         statement.Operators.Add(op);
         PlanDiagnostics.ReadCardinality(statement, plan, op);
+        if (op.Category is "Key Lookup" or "RID Lookup")
+            AdvancedPlanDiagnostics.ReadLookup(element, statement, plan, op, parent);
 
         foreach (var warning in element.Elements(Ns + "Warnings"))
         {
@@ -255,6 +259,7 @@ public static class ShowplanParser
         foreach (var child in warnings.Elements().Where(e => e.Name.Namespace == Ns))
         {
             output.Add(new(node, child.Name.LocalName)); // Payloads can contain expressions or literal values.
+            AdvancedPlanDiagnostics.ReadWarning(child, statement, plan, op);
             if (PlanDiagnostics.ReadWarning(child, statement, plan, op) is { } spill)
                 (records ??= []).Add(spill);
         }
@@ -265,16 +270,14 @@ public static class ShowplanParser
     {
         var physical = (string?)op.Attribute("PhysicalOp");
         var logical = (string?)op.Attribute("LogicalOp");
-        var lookup = (string?)op.Element(Ns + "IndexScan")?.Attribute("Lookup") is "true" or "1";
-        var category = physical switch
+        var lookup = AdvancedPlanDiagnostics.LookupKind(op, physical, logical);
+        var category = lookup ?? (physical switch
         {
-            "Key Lookup" => "Key Lookup",
-            "Clustered Index Seek" when lookup || logical == "Key Lookup" => "Key Lookup",
             "Table Scan" or "Clustered Index Scan" or "Index Scan" or "Clustered Index Seek" or "Index Seek"
                 or "Sort" or "Hash Match" or "Nested Loops" or "Merge Join"
                 or "Filter" or "Compute Scalar" or "Parallelism" => physical,
             _ => "기타"
-        };
+        });
         var counters = op.Elements(Ns + "RunTimeInformation").Elements(Ns + "RunTimeCountersPerThread").ToArray();
         var rows = Sum(counters, "ActualRows");
         var executions = Sum(counters, "ActualExecutions");
@@ -335,7 +338,10 @@ public static class ShowplanParser
                 ExecutionMode = (string?)c.Attribute("ActualExecutionMode") is "Row" or "Batch"
                     ? (string?)c.Attribute("ActualExecutionMode") : null,
                 CpuTimeMs = CounterText(c, "ActualCPUms"),
-                ElapsedTimeMs = CounterText(c, "ActualElapsedms")
+                ElapsedTimeMs = CounterText(c, "ActualElapsedms"),
+                ActualLogicalReads = lookup is null ? null : CounterText(c, "ActualLogicalReads"),
+                ActualPhysicalReads = lookup is null ? null : CounterText(c, "ActualPhysicalReads"),
+                ActualReadAheads = lookup is null ? null : CounterText(c, "ActualReadAheads")
             }).ToArray()
         };
     }
@@ -357,7 +363,7 @@ public static class ShowplanParser
         ulong.TryParse(((string?)element.Attribute(name))?.Trim(), NumberStyles.AllowLeadingSign,
             CultureInfo.InvariantCulture, out var value) ? value : null;
 
-    private static string? CounterText(XElement element, string name) =>
+    internal static string? CounterText(XElement element, string name) =>
         Counter(element, name)?.ToString(CultureInfo.InvariantCulture);
 
     private static int? Integer(XElement element, string name) =>

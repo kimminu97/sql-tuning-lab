@@ -219,7 +219,9 @@ $results = foreach ($inputFile in $inputs) {
     Assert-EqualSet $statementKeys @($actual.Statements.StatementKey) ($inputFile.name + ' Statement identity')
     Assert-EqualSet @($scopeTotals.planKey) @($actual.Statements | ForEach-Object QueryPlans | ForEach-Object PlanKey) ($inputFile.name + ' QueryPlan identity')
     Assert-EqualSet $expectedKeys @($operators.OperatorKey) ($inputFile.name + ' RelOp identity')
-    Assert-EqualSet @($expected) @($findings | ForEach-Object { Describe-Diagnostic $_ }) ($inputFile.name + ' evidence')
+    # PLAN004~006 have independent expectations in verify-advanced-plan-golden.ps1.
+    $legacyFindings = @($findings | Where-Object RuleId -in @('PLAN001','PLAN002','PLAN003'))
+    Assert-EqualSet @($expected) @($legacyFindings | ForEach-Object { Describe-Diagnostic $_ }) ($inputFile.name + ' evidence')
     Assert-EqualSet @($holds.Keys | ForEach-Object { "$_|$($holds[$_])" }) @($operators | Where-Object CardinalityHoldReason |
         ForEach-Object { "$($_.OperatorKey)|$($_.CardinalityHoldReason)" }) ($inputFile.name + ' holds')
     if (@($findings.DiagnosticId | Sort-Object -Unique).Count -ne $findings.Count) { throw 'Duplicate diagnosis ID' }

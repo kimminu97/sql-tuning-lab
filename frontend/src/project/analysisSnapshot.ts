@@ -2,7 +2,7 @@
 import type { PlanResult } from '../api/executionPlanApi';
 import type { AnalysisResult } from '../types/analysis';
 import { structuralTypes } from '../components/planComparisonMetrics';
-import { planRuleIds, summarizePlanDiagnostics } from '../planDiagnostics';
+import { recordedPlanRules, summarizePlanDiagnostics } from '../planDiagnostics';
 
 export const ruleIds = ['SQL001', 'SQL002', 'SQL003', 'SQL004', 'SQL005', 'SQL006', 'SQL007', 'SQL008',
   'SQL009', 'SQL010', 'SQL011'] as const;
@@ -12,7 +12,7 @@ export const physicalTypes = [
 ] as const;
 export const warningKinds = [
   'NoJoinPredicate', 'SpatialGuess', 'UnmatchedIndexes', 'FullUpdateForOnlineIndexBuild', 'SpillToTempDb',
-  'ColumnsWithNoStatistics', 'PlanAffectingConvert', 'MemoryGrantWarning', 'Wait', 'SortSpillDetails',
+  'ColumnsWithNoStatistics', 'ColumnsWithStaleStatistics', 'PlanAffectingConvert', 'MemoryGrantWarning', 'Wait', 'SortSpillDetails',
   'HashSpillDetails', 'ExchangeSpillDetails', 'SpillOccurred', 'TempDbSpill',
 ] as const;
 export const operatorLabels = [...physicalTypes, '기타', '미기록'];
@@ -76,7 +76,7 @@ export function captureSnapshot(analysis: AnalysisResult | null, plan: PlanResul
       timeRecordCount: statements.flatMap(s => s.queryPlans ?? [])
         .filter(query => query.timeStats?.cpuTimeMs != null || query.timeStats?.elapsedTimeMs != null).length,
       ...(diagnostics.available ? { diagnostics: {
-        rules: planRuleIds.map(name => ({ name, count: diagnostics.count[name] })),
+        rules: recordedPlanRules(diagnostics.count).map(name => ({ name, count: diagnostics.count[name] })),
         warnings: diagnostics.warnings,
         holds: diagnostics.holds.map(([name, count]) => ({ name, count })),
       } } : {}),

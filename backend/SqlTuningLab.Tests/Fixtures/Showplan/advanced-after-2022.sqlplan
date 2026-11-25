@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic test plan written for the official SQL Server 2022 Showplan XSD. -->
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.571" Build="16.0.1000.6">
+<BatchSequence><Batch><Statements>
+<StmtSimple StatementId="1" StatementType="SELECT" StatementText="SELECT Id FROM dbo.Sample"><QueryPlan>
+
+<MemoryGrantInfo SerialRequiredMemory="512" SerialDesiredMemory="2048" RequiredMemory="512" DesiredMemory="2048" RequestedMemory="32768" GrantedMemory="16384" MaxUsedMemory="4096" GrantWaitTime="0" LastRequestedMemory="65536" IsMemoryGrantFeedbackAdjusted="Yes: Stable" MaxQueryMemory="166400" />
+<OptimizerStatsUsage><StatisticsInfo Database="[SYNTHETIC_PRIVATE_PLAN10B_DB]" Schema="[dbo]" Table="[SYNTHETIC_PRIVATE_PLAN10B_Table]" Statistics="[SYNTHETIC_PRIVATE_PLAN10B_statA]" ModificationCount="0" SamplingPercent="100" LastUpdate="2025-01-02T03:04:05"/></OptimizerStatsUsage>
+<QueryTimeStats CpuTime="5" ElapsedTime="15"/>
+<RelOp NodeId="0" PhysicalOp="Nested Loops" LogicalOp="Inner Join" Parallel="false" EstimateRows="1" EstimatedTotalSubtreeCost="0.1" AvgRowSize="8" EstimateCPU="0.01" EstimateIO="0.09" EstimateRebinds="0" EstimateRewinds="0"><OutputList /><RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualExecutions="1" ActualRows="20" ActualRowsRead="20" ActualEndOfScans="1" ActualLogicalReads="0" ActualPhysicalReads="0" ActualReadAheads="0"/></RunTimeInformation><NestedLoops Optimized="false"><RelOp NodeId="1" PhysicalOp="Clustered Index Seek" LogicalOp="Key Lookup" Parallel="false" EstimateRows="1" EstimatedTotalSubtreeCost="0.1" AvgRowSize="8" EstimateCPU="0.01" EstimateIO="0.09" EstimateRebinds="0" EstimateRewinds="0"><OutputList /><RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualExecutions="8" ActualRows="1" ActualRowsRead="1" ActualEndOfScans="8" ActualLogicalReads="32" ActualPhysicalReads="0" ActualReadAheads="0"/></RunTimeInformation><IndexScan Ordered="false" Lookup="true"><Object Database="[SYNTHETIC_PRIVATE_PLAN10B_DB]" Schema="[dbo]" Table="[SYNTHETIC_PRIVATE_PLAN10B_Table]" Index="[SYNTHETIC_PRIVATE_PLAN10B_ix]" IndexKind="Clustered"/></IndexScan></RelOp><RelOp NodeId="2" PhysicalOp="Index Seek" LogicalOp="Index Seek" Parallel="false" EstimateRows="1" EstimatedTotalSubtreeCost="0.1" AvgRowSize="8" EstimateCPU="0.01" EstimateIO="0.09" EstimateRebinds="0" EstimateRewinds="0"><OutputList /><RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualExecutions="1" ActualRows="2" ActualRowsRead="2" ActualEndOfScans="1" ActualLogicalReads="4" ActualPhysicalReads="0" ActualReadAheads="0"/></RunTimeInformation><IndexScan Ordered="false"><Object Database="[SYNTHETIC_PRIVATE_PLAN10B_DB]" Schema="[dbo]" Table="[SYNTHETIC_PRIVATE_PLAN10B_Table]" Index="[SYNTHETIC_PRIVATE_PLAN10B_nci]" IndexKind="NonClustered"/></IndexScan></RelOp></NestedLoops></RelOp>
+<ParameterList><ColumnReference Column="@SYNTHETIC_PRIVATE_PLAN10B_P" ParameterCompiledValue="(933717)"/></ParameterList>
+</QueryPlan></StmtSimple>
+<StmtSimple StatementId="2" StatementType="SELECT" StatementText="SELECT 2"><QueryPlan>
+<MemoryGrantInfo SerialRequiredMemory="0" SerialDesiredMemory="0" />
+<RelOp NodeId="1" PhysicalOp="Index Seek" LogicalOp="Index Seek" Parallel="false" EstimateRows="1" EstimatedTotalSubtreeCost="0.1" AvgRowSize="8" EstimateCPU="0.01" EstimateIO="0.09" EstimateRebinds="0" EstimateRewinds="0"><OutputList /><IndexScan Ordered="false"><Object Database="[SYNTHETIC_PRIVATE_PLAN10B_DB]" Schema="[dbo]" Table="[SYNTHETIC_PRIVATE_PLAN10B_Table]" Index="[SYNTHETIC_PRIVATE_PLAN10B_nci]" IndexKind="NonClustered"/></IndexScan></RelOp>
+</QueryPlan></StmtSimple>
+</Statements></Batch></BatchSequence>
+</ShowPlanXML>
