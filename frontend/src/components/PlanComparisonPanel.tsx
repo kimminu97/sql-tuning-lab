@@ -23,6 +23,9 @@ type FileIdentities = SideMap<object | undefined>;
 
 import { compareBottlenecks } from '../bottleneckComparison';
 import { BottleneckComparisonDetails } from './BottleneckComparisonDetails';
+import { MissingIndexRecords } from './MissingIndexRecords';
+import { indexComparison, indexComparisonCounts, indexComparisonLimitation, indexComparisonSummary } from '../indexComparison';
+import { accessKinds } from '../indexAnalysis';
 
 export function PlanComparisonPanel({ onReport, onInputChange, onEvidence }: {
   onReport?: PublishReport;
@@ -252,6 +255,8 @@ function ComparedStatements({ before, after, manual, onReport, files, onEvidence
   const bottlenecks = useMemo(() => compareBottlenecks(before, beforeQuery, after, afterQuery,
     beforeNode && afterNode ? { before: beforeNode, after: afterNode } : undefined, confirmed),
   [before, beforeQuery, after, afterQuery, beforeNode, afterNode, confirmed]);
+  const indexes = useMemo(() => beforeQuery && afterQuery ? indexComparison(before, beforeQuery, after, afterQuery) : undefined,
+    [before, beforeQuery, after, afterQuery]);
   const advanced = useMemo(() => advancedComparisonRows(before, after, beforeQuery, afterQuery,
     beforeNode && afterNode ? { before: beforeNode, after: afterNode } : undefined, confirmed),
   [before, after, beforeQuery, afterQuery, beforeNode, afterNode, confirmed]);
@@ -276,9 +281,9 @@ function ComparedStatements({ before, after, manual, onReport, files, onEvidence
   const report = useMemo(() => onReport ? reportFromComparison({ scope: reportScope, before, after, manual,
     beforePlan: beforeQuery, afterPlan: afterQuery, metrics, indexChange, matches, confirmed,
     selected: beforeNode && afterNode ? { before: beforeNode, after: afterNode } : undefined,
-    operatorComparison: comparison, structure, bottlenecks }) : null,
+    operatorComparison: comparison, structure, bottlenecks, indexes }) : null,
   [onReport, reportScope, before, after, manual, beforeQuery, afterQuery, metrics, indexChange, matches, confirmed,
-    beforeNode, afterNode, comparison, structure, bottlenecks]);
+    beforeNode, afterNode, comparison, structure, bottlenecks, indexes]);
   useLayoutEffect(() => {
     onReport?.(report);
   }, [onReport, report]);
@@ -286,6 +291,21 @@ function ComparedStatements({ before, after, manual, onReport, files, onEvidence
     <>
       <ComparisonTable label="문장 비교 요약" rows={metrics.overview} />
       <BottleneckComparisonDetails result={bottlenecks} />
+      {indexes && (indexes.left.proposals.length > 0 || indexes.right.proposals.length > 0 ||
+        indexes.left.access.length > 0 || indexes.right.access.length > 0) && <details>
+        <summary>전후 인덱스 설계 분석</summary>
+        <ComparisonTable label="전후 인덱스 설계 분석 · 선택 QueryPlan"
+          rows={indexComparisonCounts(indexes).map(([label, before, after]) => ({ label, before, after }))} />
+        <p>{indexComparisonSummary(indexes)}</p>
+        <p>{indexComparisonLimitation}</p>
+        {bottlenecks.pair && (Object.hasOwn(accessKinds, bottlenecks.pair.before.category) ||
+          Object.hasOwn(accessKinds, bottlenecks.pair.after.category)) ?
+          <ComparisonTable label="사용자 확인 접근 연산자의 읽기량" rows={bottlenecks.rows
+            .filter(row => row.metric === 'logical' || row.metric === 'physical').map(row => ({
+              label: row.metric === 'logical' ? 'RelOp 논리적 읽기 (페이지)' : 'RelOp 물리적 읽기 (페이지)',
+              before: row.before, after: row.after, change: row.delta ?? ('비교 보류 · ' + (row.hold ?? '필요한 값 미기록')),
+            }))} /> : <p>선택한 전후 접근 연산자의 읽기 비교는 사용자 대응 확인 후 검토할 수 있습니다.</p>}
+      </details>}
       {(diagnostics.left.available || diagnostics.right.available) && <section aria-label="전후 계획 진단">
         <ComparisonTable label="전후 계획 진단 기록" rows={diagnostics.rules.map(row => ({
           label: row.rule, before: row.before, after: row.after, change: row.change,
@@ -312,11 +332,7 @@ function ComparedStatements({ before, after, manual, onReport, files, onEvidence
             return (
               <section key={side} aria-label={`${sideLabels[side]} Missing Index`}>
                 <h4>{sideLabels[side]} Missing Index</h4>
-                {entries.length === 0 ? <p>XML에 기록 없음</p> : <ul>{entries.map((entry, i) => <li key={i}>
-                  {[entry.database, entry.schema, entry.table].filter(Boolean).join('.') || missing}
-                  {' · '}추정 영향 {entry.estimatedImpact == null ? missing : `${entry.estimatedImpact}%`}
-                  <div>동등 {entry.equality.join(', ') || missing} · 범위 {entry.inequality.join(', ') || missing} · 포함 {entry.include.join(', ') || missing}</div>
-                </li>)}</ul>}
+                {entries.length === 0 ? <p>XML에 기록 없음</p> : <MissingIndexRecords entries={entries} compact />}
               </section>
             );
           })}

@@ -10,6 +10,22 @@ export interface OperatorComparisonEvidence {
   incomplete: boolean;
 }
 
+export type IndexColumn = { name: string | null; columnId: number | null };
+export type IndexColumnGroup = { usage: 'EQUALITY' | 'INEQUALITY' | 'INCLUDE' | null; columns: IndexColumn[] };
+export type MissingIndexGroupRecord = { groupKey: string; groupIndex: number; impact: number | null;
+  impactStatus: 'recorded' | 'missing' | 'invalid'; suggestionCount: number };
+export interface MissingIndex {
+  database: string | null; schema: string | null; table: string | null; estimatedImpact: number | null;
+  equality: string[]; inequality: string[]; include: string[];
+  review?: { planKey: string; groupKey: string; suggestionKey: string; suggestionIndex: number; targetToken: number | null;
+    columnGroups: IndexColumnGroup[]; draft: { holdReason: import('../indexAnalysis').IndexHold | null;
+      keyColumns: number; includeColumns: number; duplicateColumns: number } };
+}
+export type IndexAccessColumns = { local: number; otherObject: number; unresolved: number; computed: number;
+  complex: boolean; proposalColumnIds?: number[] };
+export type IndexAccessEvidence = { targetToken: number | null; objectRecorded: boolean; indexRecorded: boolean; aliasRecorded: boolean;
+  output?: IndexAccessColumns; residual?: IndexAccessColumns; seek?: IndexAccessColumns };
+
 export interface PlanOperator {
   statementId: number;
   nodeId: number | null;
@@ -42,6 +58,7 @@ export interface PlanOperator {
   estimateIo?: number;
   serialRuntime?: boolean;
   comparisonEvidence?: OperatorComparisonEvidence;
+  indexAccess?: IndexAccessEvidence;
   workerCounters?: {
     thread: number | null; brickId: number | null; actualRows: string | null;
     actualExecutions: string | null; actualRowsRead: string | null; actualEndOfScans: string | null;
@@ -118,6 +135,7 @@ export interface QueryPlan {
   queryVariantId: number | null;
   rootOperatorKeys: string[];
   operatorKeys: string[];
+  missingIndexGroups?: MissingIndexGroupRecord[];
   timeStats?: { cpuTimeMs: string | null; elapsedTimeMs: string | null };
   exclusiveProfileTimeActive?: boolean;
   degreeOfParallelism?: number;
@@ -141,10 +159,7 @@ export interface PlanStatement {
   warnings: { nodeId: number | null; kind: string }[];
   diagnostics?: PlanDiagnostic[];
   cardinalityHoldCounts?: Record<string, number>;
-  missingIndexes: {
-    database: string | null; schema: string | null; table: string | null; estimatedImpact: number | null;
-    equality: string[]; inequality: string[]; include: string[];
-  }[];
+  missingIndexes: MissingIndex[];
 }
 
 export interface PlanResult {
@@ -152,6 +167,18 @@ export interface PlanResult {
   statements: PlanStatement[];
   batches?: { batchIndex: number; statementKeys: string[] }[];
   limitations: string[];
+}
+
+export async function generateIndexDraft(suggestion: MissingIndex, build: string | null | undefined, signal: AbortSignal) {
+  const { database, schema, table, review } = suggestion;
+  const response = await fetch('/api/execution-plan/index-draft', {
+    method: 'POST', mode: 'same-origin', redirect: 'error', signal,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ database, schema, table, build, columnGroups: review?.columnGroups }),
+  });
+  if (!response.ok) throw new Error('검토용 SQL을 생성하지 못했습니다.');
+  return await response.json() as { sql: string | null; holdReason: import('../indexAnalysis').IndexHold | null;
+    keyLimit: number; duplicateColumns: number };
 }
 
 export async function analyzePlan(file: File, signal: AbortSignal): Promise<{ result: PlanResult; snapshot: Blob }> {

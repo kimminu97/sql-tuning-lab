@@ -9,18 +9,19 @@ type Props = {
   statement: PlanStatement;
   plan?: QueryPlan;
   linkedSql?: PlanDiagnosticLink;
+  openIndex?: (operatorKey: string) => void;
   navigate: (operatorKey?: string, planKey?: string) => void;
 };
 export type PlanDiagnosticLink = { kind: 'automatic' | 'manual'; counts: { rule: string; count: number }[] }[];
 const pageSize = 30;
 const rankingPageSize = 10;
 
-export function BottleneckPanel({ statement, plan, linkedSql, navigate }: Props) {
+export function BottleneckPanel({ statement, plan, linkedSql, navigate, openIndex }: Props) {
   const [open, setOpen] = useState(false);
   return <details className="report-group bottleneck-panel" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>병목 후보 분석</summary>
     {open && <BottleneckReview key={plan?.planKey ?? 'statement'} statement={statement} plan={plan}
-      linkedSql={linkedSql} navigate={navigate} />}
+      linkedSql={linkedSql} navigate={navigate} openIndex={openIndex} />}
   </details>;
 }
 
@@ -79,7 +80,9 @@ function candidateLabel(candidate: BottleneckCandidate, plan?: QueryPlan) {
   return `${name} · NodeId ${op.nodeId ?? '미기록'}`;
 }
 
-function CandidateList({ analysis, navigate }: { analysis: BottleneckAnalysis; navigate: Props['navigate'] }) {
+function CandidateList({ analysis, navigate, openIndex }: {
+  analysis: BottleneckAnalysis; navigate: Props['navigate']; openIndex?: Props['openIndex'];
+}) {
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<string>();
   const start = page * pageSize;
@@ -99,6 +102,8 @@ function CandidateList({ analysis, navigate }: { analysis: BottleneckAnalysis; n
           <button type="button" onClick={() => navigate(candidate.op?.operatorKey, plan?.planKey)}>
             {candidate.op ? '연산자 상세로 이동' : '분석 범위로 이동'}
           </button>
+          {openIndex && candidate.op?.indexAccess && candidate.op.operatorKey &&
+            <button type="button" onClick={() => openIndex(candidate.op!.operatorKey!)}>인덱스 검토로 이동</button>}
         </div>
         {expanded === candidate.key && <CandidateDetails candidate={candidate} />}
       </article>;
@@ -111,7 +116,7 @@ function CandidateList({ analysis, navigate }: { analysis: BottleneckAnalysis; n
   </>;
 }
 
-function BottleneckReview({ statement, plan, navigate, linkedSql }: Props) {
+function BottleneckReview({ statement, plan, navigate, linkedSql, openIndex }: Props) {
   const [metric, setMetric] = useState<Metric>('logical');
   const [page, setPage] = useState(0);
   const analysis = analyzeBottlenecks(statement, plan);
@@ -157,7 +162,7 @@ function BottleneckReview({ statement, plan, navigate, linkedSql }: Props) {
       </div>}
       <p>런타임 상위 근거는 양수 기록 {reviewLimit}위 이내이며 동점을 포함합니다. 추정 비용은 옵티마이저 기록입니다.</p>
     </>}
-    <CandidateList analysis={analysis} navigate={navigate} />
+    <CandidateList analysis={analysis} navigate={navigate} openIndex={openIndex} />
     {plan && statementAnalysis.candidates.length > 0 && <section aria-label="문장 범위 병목 검토">
       <CandidateList analysis={statementAnalysis} navigate={navigate} />
     </section>}

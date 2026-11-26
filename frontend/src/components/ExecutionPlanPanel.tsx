@@ -4,6 +4,8 @@ import { ExecutionPlanGraph, maxGraphNodes } from './ExecutionPlanGraph';
 import { ExecutionPlanTree, OperatorDetails, missing, operatorName, showsCardinalityReview } from './ExecutionPlanTree';
 import { PlanDiagnosticsPanel } from './PlanDiagnosticsPanel';
 import { BottleneckPanel, type PlanDiagnosticLink } from './BottleneckPanel';
+import { IndexReviewPanel, type IndexNavigation } from './IndexReviewPanel';
+import { MissingIndexRecords } from './MissingIndexRecords';
 import type { PlanUpload, ReviewedOperator } from '../useSqlPlanLinks';
 
 const runtimeLabels = { present: '런타임 카운터 포함', absent: '런타임 정보 없음', unknown: '계획 구분 불가' };
@@ -14,11 +16,12 @@ type PlanTarget = { planKey?: string | null; operatorKey?: string | null };
 type LinkedDiagnostics = ReadonlyMap<string, PlanDiagnosticLink>;
 type ReviewProps = { reviewed?: ReviewedOperator; onReview?: (review: ReviewedOperator) => void };
 
-function StatementDetails({ statement, mode, setMode, reviewed, onReview, target, linkedSql, navigate }: {
+function StatementDetails({ statement, mode, setMode, reviewed, onReview, target, linkedSql, navigate, openIndex }: {
   statement: PlanStatement; mode: ViewMode; setMode: (mode: ViewMode) => void;
   target: PlanTarget | null;
   linkedSql?: PlanDiagnosticLink;
   navigate: (operatorKey?: string, planKey?: string) => void;
+  openIndex: (operatorKey: string) => void;
 } & ReviewProps) {
   const [selectedPlan, setSelectedPlan] = useState(0);
   const [page, setPage] = useState(0);
@@ -82,7 +85,7 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview, target
         </select></label>
       )}
       {(plan || statement.diagnostics?.length) ? <BottleneckPanel statement={statement} plan={plan}
-        linkedSql={linkedSql} navigate={navigate} /> : null}
+        linkedSql={linkedSql} navigate={navigate} openIndex={openIndex} /> : null}
       <h3 ref={heading} tabIndex={-1}>연산자 ({operators.length})</h3>
       {plan && <div className="plan-view-modes" role="group" aria-label="연산자 보기">
         <button type="button" aria-pressed={showList} onClick={() => setMode('list')}>목록 보기</button>
@@ -125,13 +128,7 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview, target
         {warning.nodeId == null ? '문장 또는 노드 번호 미기록' : `노드 ${warning.nodeId}`} · {warning.kind}
       </li>)}</ul>
       <h3>Missing Index 참고 항목 ({statement.missingIndexes.length})</h3>
-      <ul>{statement.missingIndexes.map((index, i) => <li key={i}>
-        <strong>{[index.database, index.schema, index.table].filter(Boolean).join('.') || missing}</strong>
-        <div>XML 추정 영향 {index.estimatedImpact == null ? missing : `${index.estimatedImpact}%`}</div>
-        <div>동등 조건 · {index.equality.join(', ') || missing}</div>
-        <div>범위 조건 · {index.inequality.join(', ') || missing}</div>
-        <div>포함 컬럼 · {index.include.join(', ') || missing}</div>
-      </li>)}</ul>
+      <MissingIndexRecords entries={statement.missingIndexes} />
     </>
   );
 }
@@ -142,6 +139,7 @@ function PlanSummary({ result, navigation, reviewed, onReview, linkedDiagnostics
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<ViewMode>('list');
   const [target, setTarget] = useState<PlanTarget | null>(null);
+  const [indexRequest, setIndexRequest] = useState<{ key: string }>();
   const statementPicker = useRef<HTMLSelectElement>(null);
   const statement = result.statements[selected];
   const info = result.planInformation;
@@ -161,6 +159,12 @@ function PlanSummary({ result, navigation, reviewed, onReview, linkedDiagnostics
     const navigateQuery = diagnostic.planKey && (diagnostic.operatorKey || diagnostic.evidenceScope === 'query-plan');
     openTarget(diagnostic.operatorKey, navigateQuery ? diagnostic.planKey : undefined);
   }
+  function openIndexTarget(target: IndexNavigation) {
+    const index = result.statements.findIndex(item => item.id === target.statementId);
+    if (index < 0) return;
+    setSelected(index);
+    openTarget(target.operatorKey, target.planKey);
+  }
   function openTarget(operatorKey?: string | null, planKey?: string | null) {
     setTarget(planKey ? { planKey, operatorKey } : null);
     if (!planKey) {
@@ -174,6 +178,8 @@ function PlanSummary({ result, navigation, reviewed, onReview, linkedDiagnostics
       <p>{runtimeLabels[info.runtimeStatus]} · 문장 {result.statements.length}개 · 연산자 {result.statements.reduce((n, s) => n + s.operators.length, 0)}개</p>
       <p>Showplan 버전 {info.version ?? missing} · 빌드 {info.build ?? missing}</p>
       <PlanDiagnosticsPanel result={result} onNavigate={openDiagnostic} />
+      {result.statements.length > 0 && <IndexReviewPanel result={result} requested={indexRequest} navigate={openIndexTarget}
+        linkedDiagnostics={linkedDiagnostics} />}
       {result.statements.length === 0 && <p>지원하는 문장 요소를 찾을 수 없습니다.</p>}
       {statement && <>
         <label>문장 선택 <select ref={statementPicker} value={selected} onChange={event => {
@@ -185,7 +191,7 @@ function PlanSummary({ result, navigation, reviewed, onReview, linkedDiagnostics
           </option>)}
         </select></label>
         <StatementDetails key={statement.id} statement={statement} mode={mode} setMode={setMode} target={target}
-          reviewed={reviewed} linkedSql={linkedDiagnostics?.get(statement.statementKey ?? '')} navigate={openTarget}
+          reviewed={reviewed} openIndex={key => setIndexRequest({ key })} linkedSql={linkedDiagnostics?.get(statement.statementKey ?? '')} navigate={openTarget}
           onReview={navigation && statement.statementKey === navigation.planStatementKey ? onReview : undefined} />
       </>}
       <h3>해석 범위</h3>

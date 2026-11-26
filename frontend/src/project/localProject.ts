@@ -1,5 +1,6 @@
 
 import { conditionKeys, metricKeys, parseMeasurement, type Measurements } from '../report/measurements';
+import { indexHoldLabels, relationshipKinds } from '../indexAnalysis';
 import { bottleneckPolicyVersion, metrics } from '../bottleneckAnalysis';
 import { bottleneckGroups, comparisonModes, counterStates, holdReasons, operatorLabels, ruleIds, runtimeStates, warningLabels,
   type AnalysisSnapshot } from './analysisSnapshot';
@@ -173,12 +174,25 @@ function validateSnapshot(value: unknown) {
   if (snapshot.sql === null && snapshot.plan === null && snapshot.comparison === null) invalid();
   if (snapshot.sql !== null) validateCountRows(shape(snapshot.sql, ['diagnostics']).diagnostics, ruleIds, ['count']);
   if (snapshot.plan !== null) {
-    const optional = ['diagnostics', 'bottlenecks'].filter(key => Object.hasOwn(object(snapshot.plan), key));
+    const optional = ['diagnostics', 'bottlenecks', 'indexReview'].filter(key => Object.hasOwn(object(snapshot.plan), key));
     const plan = shape(snapshot.plan, ['statements', 'operators', 'warnings', 'missingIndexCount', 'runtime', 'timeRecordCount', ...optional]);
     for (const key of ['statements', 'missingIndexCount', 'timeRecordCount']) countValue(plan[key]);
     enumValue(plan.runtime, runtimeStates);
     validateCountRows(plan.operators, operatorLabels, ['count']);
     validateCountRows(plan.warnings, warningLabels, ['count']);
+    if (optional.includes('indexReview')) {
+      const summary = shape(plan.indexReview, ['policy', 'suggestions', 'targets', 'repeated', 'eligible', 'relationships', 'holds']);
+      if (summary.policy !== 1 || summary.suggestions !== plan.missingIndexCount) invalid();
+      for (const key of ['suggestions', 'targets', 'repeated', 'eligible']) countValue(summary[key]);
+      const relationships = shape(summary.relationships, relationshipKinds);
+      for (const key of relationshipKinds) countValue(relationships[key]);
+      const holds = object(summary.holds);
+      for (const [key, count] of Object.entries(holds)) {
+        if (!Object.hasOwn(indexHoldLabels, key)) invalid();
+        countValue(count);
+      }
+      if (Object.values(holds).reduce<number>((sum, value) => sum + Number(value), Number(summary.eligible)) !== summary.suggestions) invalid();
+    }
     if (optional.includes('bottlenecks')) {
       const summary = shape(plan.bottlenecks, ['policy', 'candidates', 'groups', 'coverage']);
       if (summary.policy !== bottleneckPolicyVersion) invalid();

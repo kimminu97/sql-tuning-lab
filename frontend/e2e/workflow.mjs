@@ -10,6 +10,7 @@ import { findingPagesWorkflow, sharedFindingLocations } from './finding-pages-wo
 import { advancedIntegrationWorkflow, advancedScaleWorkflow, lookupWorkflow, memoryGrantWorkflow, statisticsRecordWorkflow } from './advanced-plan-workflow.mjs';
 import { bottleneckComparisonWorkflow, bottleneckExportWorkflow, bottleneckRankingWorkflow, bottleneckScaleWorkflow,
   bottleneckScopeWorkflow } from './bottleneck-workflow.mjs';
+import { indexAccessWorkflow, indexComparisonWorkflow, indexDraftWorkflow, indexScaleWorkflow, indexSourceWorkflow } from './index-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -31,7 +32,7 @@ after(async () => {
   if (!stack) return;
   try {
     // This suite sends synthetic source only. Neither transfer bodies nor parse errors may be logged with it.
-    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
+    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|SYNTHETIC_PRIVATE_INDEX11|88776611|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
   } finally { await stack.stop(); }
 });
 const e2e = (name, scenario, viewport) => test(name, { timeout: 60_000 }, t => withPage(stack, (page, context) =>
@@ -322,6 +323,12 @@ e2e('36 confirmed bottleneck comparison and independent SSMS observations', bott
 e2e('37 bottleneck exports, private data removal and restored snapshot', page => bottleneckExportWorkflow(stack, page));
 e2e('38 bottleneck scale, keyboard pagination, >500 fallback and stale uploads', (page, context, t) =>
   bottleneckScaleWorkflow(page, t), { width: 360, height: 850 });
+
+e2e('39 index source, relationships and QueryPlan scope', indexSourceWorkflow, { width: 360, height: 850 });
+e2e('40 index draft, ScriptDom, clipboard, unsafe input and stale draft', indexDraftWorkflow);
+e2e('41 index access evidence, bottleneck navigation and scoped rows', indexAccessWorkflow);
+e2e('42 index comparison, SSMS, safe reports and project restore', page => indexComparisonWorkflow(stack, page));
+e2e('43 index scale, keyboard, list fallback and stale plan', (page, context, t) => indexScaleWorkflow(page, t), { width: 360, height: 850 });
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

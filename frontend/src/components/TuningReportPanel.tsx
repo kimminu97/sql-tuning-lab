@@ -5,7 +5,7 @@ import { downloadReport } from '../report/reportExport';
 import { conditionKeys, conditionLabels, emptyMeasurements, evaluateMeasurements, metricLabels, statuses,
   type ConditionStatus, type Measurements, type TimeUnit } from '../report/measurements';
 import type { ReportBlock } from '../report/reportSources';
-import { captureSnapshot, withBottleneckSnapshot } from '../project/analysisSnapshot';
+import { captureSnapshot, withBottleneckSnapshot, withIndexSnapshot } from '../project/analysisSnapshot';
 import { applicationVersion, restoreDraft, type LocalProject } from '../project/localProject';
 import { snapshotBlocks } from '../report/snapshotReport';
 import { LocalProjectControls } from './LocalProjectControls';
@@ -147,7 +147,7 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, sc
           <Field label="별도 메모"><textarea value={memo} onChange={e => setMemo(e.target.value)} maxLength={4000} rows={2} /></Field>
         </div>
         {onOpen && <LocalProjectControls project={project} draft={{ title, purpose, memo, measurements, ssms: ssms ?? undefined }} authoredAt={authoredAt}
-          snapshot={currentSnapshot ?? past} enrichSnapshot={plan ? snapshot => withBottleneckSnapshot(snapshot, plan) : undefined}
+          snapshot={currentSnapshot ?? past} enrichSnapshot={plan ? snapshot => withIndexSnapshot(withBottleneckSnapshot(snapshot, plan), plan) : undefined}
           hasSessionWork={hasSessionWork || ssmsWork} invalid={observed.invalid} onOpen={onOpen} />}
         {project && <div className="project-history">
           <p>{needsSources ? '원본 재연결 필요 · SQL을 다시 입력하고 실행계획 파일을 다시 선택하세요.'

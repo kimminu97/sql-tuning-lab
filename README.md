@@ -82,6 +82,15 @@ npm.cmd run dev
 
 명시적 PLAN 경고와 지표 순위는 검토 순서를 제시합니다. 실제 영향은 동일한 조건의 반복 측정과 실행 결과 검증으로 확인하세요. 비교 범위와 시간 의미가 확인되지 않은 기록은 순위가 보류됩니다. [지표·보류 정책과 검증](docs/phase10/bottleneck-analysis-design.md) · [합성 예제](backend/SqlTuningLab.Tests/Fixtures/Showplan/bottleneck-2022.sqlplan)
 
+### 인덱스 설계 분석
+
+1. `.sqlplan`을 열고 **인덱스 설계 분석**을 펼칩니다. 대상·제안 유형 또는 Impact 정렬을 선택하고 원본 제안과 동일 구성·유사 관계를 확인합니다.
+2. **제안 상세 보기**에서 원본 컬럼 순서, XML 그룹 Impact, 관련 접근을 확인합니다. 병목 후보의 **인덱스 검토로 이동**은 같은 QueryPlan의 연산자 근거를 엽니다.
+3. **검토용 SQL 생성**은 유효한 제안 한 건의 `CREATE NONCLUSTERED INDEX` 초안을 로컬에서 ScriptDom으로 확인합니다. **검토용 SQL 복사**는 클립보드로만 보냅니다. 대상 DB, 기존 인덱스, 컬럼 자료형과 Key 바이트 제한, 이름 충돌, 권한, 쓰기 비용을 함께 확인하세요.
+4. 전후 계획을 올리면 **전후 인덱스 설계 분석**과 **실행계획 · SSMS 통합 분석**에서 선택 계획의 제안과 접근 기록을 확인할 수 있습니다.
+
+Impact는 XML 그룹의 컴파일 추정치입니다. 초안의 Key 순서는 Equality 다음 Inequality이며, 역할 안에서는 XML 순서를 따릅니다. 실제 인덱스 적합성과 성능 효과는 별도 검증이 필요합니다. [설계 및 검증 정책](docs/phase11/index-candidate-analysis-design.md) · [합성 예제](backend/SqlTuningLab.Tests/Fixtures/Showplan/index-candidates-2022.sqlplan)
+
 ## SQL 진단과 실행계획 연결
 
 1. 편집기에 `SELECT * FROM dbo.LinkSample`을 입력하고 **SQL 분석**을 누릅니다. [문장 연결용 합성 실행계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/link-2022.sqlplan)을 엽니다.

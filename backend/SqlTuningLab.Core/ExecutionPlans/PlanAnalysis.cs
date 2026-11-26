@@ -33,6 +33,8 @@ public record PlanQuery(string PlanKey, int PlanIndex, string? OperationType, in
     public List<string> RootOperatorKeys { get; } = [];
     public List<string> OperatorKeys { get; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<MissingIndexGroupRecord>? MissingIndexGroups { get; internal set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PlanQueryTime? TimeStats { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ExclusiveProfileTimeActive { get; init; }
@@ -75,6 +77,8 @@ public record PlanOperator(int StatementId, int? NodeId, string? PhysicalOp, str
     public List<string>? PlanDiagnosticRules { get; internal set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OperatorComparisonEvidence? ComparisonEvidence { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IndexAccessEvidence? IndexAccess { get; internal set; }
 }
 
 public record PlanWorkerCounter(int? Thread, int? BrickId, string? ActualRows, string? ActualExecutions,
@@ -139,6 +143,10 @@ public record PlanCardinalityEvidence(double EstimatedRowsPerExecution, string A
     double ActualRowsPerExecution, double ActualToEstimatedRatio);
 
 public record MissingIndex(string? Database, string? Schema, string? Table, double? EstimatedImpact,
-    string[] Equality, string[] Inequality, string[] Include);
+    string[] Equality, string[] Inequality, string[] Include)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MissingIndexDetails? Review { get; init; }
+}
 
 public sealed class PlanFormatException(string message) : Exception(message);

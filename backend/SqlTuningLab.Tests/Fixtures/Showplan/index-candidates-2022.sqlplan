@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic SQL Server 2022 fixture. All identifiers are invented. -->
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.571" Build="16.0.1000.6">
+  <BatchSequence><Batch><Statements>
+    <StmtSimple StatementId="1" StatementType="SELECT" StatementText="SELECT * FROM dbo.SyntheticIndexReview;" StatementSubTreeCost="0.25">
+      <QueryPlan DegreeOfParallelism="1" ExclusiveProfileTimeActive="true">
+        <MissingIndexes>
+          <MissingIndexGroup Impact="87.4">
+            <MissingIndex Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]"><ColumnGroup Usage="EQUALITY"><Column Name="[select]" ColumnId="1"/><Column Name="[고객 번호]" ColumnId="2"/></ColumnGroup><ColumnGroup Usage="INEQUALITY"><Column Name="[일자]" ColumnId="3"/></ColumnGroup><ColumnGroup Usage="INCLUDE"><Column Name="[금액]]합계]" ColumnId="4"/></ColumnGroup></MissingIndex>
+            <MissingIndex Database="[SampleOther]" Schema="[dbo]" Table="[정산. 내역]]2026]"><ColumnGroup Usage="EQUALITY"><Column Name="[select]" ColumnId="1"/></ColumnGroup></MissingIndex>
+          </MissingIndexGroup>
+          <MissingIndexGroup Impact="42">
+            <MissingIndex Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]"><ColumnGroup Usage="EQUALITY"><Column Name="[고객 번호]" ColumnId="2"/><Column Name="[select]" ColumnId="1"/></ColumnGroup><ColumnGroup Usage="INEQUALITY"><Column Name="[일자]" ColumnId="3"/></ColumnGroup><ColumnGroup Usage="INCLUDE"><Column Name="[금액]]합계]" ColumnId="4"/></ColumnGroup></MissingIndex>
+            <MissingIndex Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]"><ColumnGroup Usage="EQUALITY"><Column Name="[select]" ColumnId="1"/><Column Name="[고객 번호]" ColumnId="2"/></ColumnGroup><ColumnGroup Usage="INEQUALITY"><Column Name="[일자]" ColumnId="3"/></ColumnGroup><ColumnGroup Usage="INCLUDE"><Column Name="[금액]]합계]" ColumnId="4"/><Column Name="[Qty]" ColumnId="5"/></ColumnGroup></MissingIndex>
+          </MissingIndexGroup>
+          <MissingIndexGroup Impact="0">
+            <MissingIndex Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]"><ColumnGroup Usage="EQUALITY"><Column Name="[select]" ColumnId="1"/><Column Name="[고객 번호]" ColumnId="2"/></ColumnGroup></MissingIndex>
+            <MissingIndex Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]"><ColumnGroup Usage="EQUALITY"><Column Name="[일자]" ColumnId="3"/></ColumnGroup></MissingIndex>
+          </MissingIndexGroup>
+          <MissingIndexGroup Impact="12">
+            <MissingIndex Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]"><ColumnGroup Usage="EQUALITY"><Column Name="[select]" ColumnId="1"/></ColumnGroup><ColumnGroup Usage="INCLUDE"><Column Name="[SELECT]" ColumnId="9"/></ColumnGroup></MissingIndex>
+            <MissingIndex Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[Accounting]" Table="[정산. 내역]]2026]"><ColumnGroup Usage="INCLUDE"><Column Name="[금액]]합계]" ColumnId="4"/></ColumnGroup></MissingIndex>
+          </MissingIndexGroup>
+        </MissingIndexes>
+        <QueryTimeStats CpuTime="51" ElapsedTime="45"/>
+        <RelOp NodeId="0" PhysicalOp="Nested Loops" LogicalOp="Inner Join" Parallel="false" EstimateRows="2" EstimatedTotalSubtreeCost="0.25" AvgRowSize="8" EstimateCPU="0.002" EstimateIO="0" EstimateRebinds="0" EstimateRewinds="0">
+          <OutputList/>
+          <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualExecutions="1" ActualRows="20" ActualEndOfScans="1"
+             ActualExecutionMode="Row" ActualCPUms="0" ActualElapsedms="3"/></RunTimeInformation>
+          <NestedLoops Optimized="false">
+            <RelOp NodeId="1" PhysicalOp="Index Scan" LogicalOp="Index Scan" Parallel="false" EstimateRows="2" EstimatedTotalSubtreeCost="0.25" AvgRowSize="8" EstimateCPU="0.002" EstimateIO="0" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList/>
+              <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualExecutions="1" ActualRows="1000" ActualRowsRead="1000000"
+                ActualEndOfScans="1" ActualExecutionMode="Row" ActualLogicalReads="82000" ActualPhysicalReads="8"/></RunTimeInformation>
+              <IndexScan Ordered="false"><Object Database="[SampleOther]" Schema="[dbo]" Table="[정산. 내역]]2026]" Index="[IX_Incognito_11]" IndexKind="NonClustered"/></IndexScan>
+            </RelOp>
+            <RelOp NodeId="2" PhysicalOp="Clustered Index Seek" LogicalOp="Key Lookup" Parallel="false" EstimateRows="2" EstimatedTotalSubtreeCost="0.25" AvgRowSize="8" EstimateCPU="0.002" EstimateIO="0" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList>
+                <ColumnReference Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]" Alias="[Primary]" Column="[금액]]합계]"/>
+                <ColumnReference Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]" Alias="[OtherAlias]" Column="[select]"/>
+                <ColumnReference Column="Expr1234"/>
+              </OutputList>
+              <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualExecutions="40" ActualRows="10" ActualRowsRead="100" ActualEndOfScans="40"
+                 ActualExecutionMode="Row" ActualCPUms="49" ActualElapsedms="12" ActualLogicalReads="18446744073709551615"
+                 ActualPhysicalReads="0" ActualRebinds="20" ActualRewinds="20"/></RunTimeInformation>
+              <IndexScan Ordered="false" Lookup="true">
+                <Object Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]" Alias="[Primary]" Index="[IX_Incognito_11]" IndexKind="Clustered"/>
+                <SeekPredicates><SeekPredicateNew><SeekKeys>
+                  <Prefix ScanType="EQ"><RangeColumns><ColumnReference Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]" Alias="[Primary]" Column="[select]"/></RangeColumns>
+                    <RangeExpressions><ScalarOperator><Const ConstValue="(88776611)"/></ScalarOperator></RangeExpressions>
+                  </Prefix>
+                </SeekKeys></SeekPredicateNew></SeekPredicates>
+                <Predicate><ScalarOperator><Compare CompareOp="GT">
+                  <ScalarOperator><Identifier><ColumnReference Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]" Alias="[Primary]" Column="[일자]"/></Identifier></ScalarOperator>
+                  <ScalarOperator><Const ConstValue="(88776611)"/></ScalarOperator>
+                </Compare></ScalarOperator></Predicate>
+              </IndexScan>
+            </RelOp>
+          </NestedLoops>
+        </RelOp>
+        <ParameterList><ColumnReference Column="@SYNTHETIC_PRIVATE_INDEX11_PARAM" ParameterCompiledValue="(88776611)"/></ParameterList>
+      </QueryPlan>
+    </StmtSimple>
+    <StmtSimple StatementId="2" StatementType="SELECT" StatementText="SELECT 2;">
+      <QueryPlan>
+        <MissingIndexes>
+          <MissingIndexGroup Impact="70">
+            <MissingIndex Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]"><ColumnGroup Usage="EQUALITY"><Column Name="[select]" ColumnId="1"/><Column Name="[고객 번호]" ColumnId="2"/></ColumnGroup><ColumnGroup Usage="INEQUALITY"><Column Name="[일자]" ColumnId="3"/></ColumnGroup><ColumnGroup Usage="INCLUDE"><Column Name="[금액]]합계]" ColumnId="4"/></ColumnGroup></MissingIndex>
+          </MissingIndexGroup>
+        </MissingIndexes>
+        <RelOp NodeId="2" PhysicalOp="Index Seek" LogicalOp="Index Seek" Parallel="false" EstimateRows="2" EstimatedTotalSubtreeCost="0.25" AvgRowSize="8" EstimateCPU="0.002" EstimateIO="0" EstimateRebinds="0" EstimateRewinds="0">
+          <OutputList/>
+          <IndexScan Ordered="true"><Object Database="[SYNTHETIC_PRIVATE_INDEX11_DB]" Schema="[dbo]" Table="[정산. 내역]]2026]" Index="[IX_Second11]" IndexKind="NonClustered"/></IndexScan>
+        </RelOp>
+      </QueryPlan>
+    </StmtSimple>
+  </Statements></Batch></BatchSequence>
+</ShowPlanXML>

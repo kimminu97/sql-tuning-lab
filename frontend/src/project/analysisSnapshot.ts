@@ -1,5 +1,6 @@
 
 import type { PlanResult } from '../api/executionPlanApi';
+import { analyzeIndexes, repeatedCompositions, type IndexHold, type RelationshipKind } from '../indexAnalysis';
 import { bottleneckPolicyVersion, bottleneckScopes, metrics, reviewGroups, type Metric, type ReviewGroup } from '../bottleneckAnalysis';
 import type { AnalysisResult } from '../types/analysis';
 import { structuralTypes } from '../components/planComparisonMetrics';
@@ -43,9 +44,21 @@ export type AnalysisSnapshot = {
     runtime: typeof runtimeStates[number]; timeRecordCount: number;
     diagnostics?: { rules: NamedCount[]; warnings: string[]; holds: NamedCount[] };
     bottlenecks?: BottleneckSnapshot;
+    indexReview?: IndexSnapshot;
   } | null;
   comparison: ComparisonSnapshot | null;
 };
+
+type IndexSnapshot = { policy: 1; suggestions: number; targets: number; repeated: number; eligible: number;
+  relationships: Record<RelationshipKind, number>; holds: Partial<Record<IndexHold, number>> };
+
+export function withIndexSnapshot(snapshot: AnalysisSnapshot, plan: PlanResult): AnalysisSnapshot {
+  if (!snapshot.plan?.missingIndexCount) return snapshot;
+  const model = analyzeIndexes(plan.statements, plan.planInformation.build);
+  return { ...snapshot, plan: { ...snapshot.plan, indexReview: { policy: 1, suggestions: model.proposals.length,
+    targets: model.targets.size, repeated: repeatedCompositions(model), eligible: model.eligible,
+    relationships: model.relationshipCounts, holds: model.holds } } };
+}
 
 type BottleneckSnapshot = {
   policy: typeof bottleneckPolicyVersion;

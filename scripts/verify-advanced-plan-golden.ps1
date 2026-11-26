@@ -53,6 +53,7 @@ $paths += Join-Path $fixtureDirectory 'advanced-after-2022.sqlplan'
 $paths += Join-Path $fixtureDirectory 'diagnostics-2012.sqlplan'
 $paths += Join-Path $fixtureDirectory 'diagnostics-2022.sqlplan'
 $paths += Join-Path $fixtureDirectory 'bottleneck-2022.sqlplan'
+$paths += Join-Path $fixtureDirectory 'index-candidates-2022.sqlplan'
 $workerNames = 'Thread', 'BrickId', 'ActualExecutionMode', 'ActualCPUms', 'ActualElapsedms', 'ActualLogicalReads',
     'ActualPhysicalReads', 'ActualReadAheads', 'ActualRows', 'ActualRowsRead', 'ActualExecutions',
     'ActualEndOfScans', 'ActualRebinds', 'ActualRewinds'
@@ -96,6 +97,54 @@ foreach ($path in $paths) {
     }) @($readPlans | ForEach-Object {
         Record-Key @($_.ExclusiveProfileTimeActive, $_.DegreeOfParallelism, $_.TimeStats.CpuTimeMs, $_.TimeStats.ElapsedTimeMs)
     }) $name 'QueryPlan time fields'
+
+
+    # Compare original scoped group and column order without printing identifying XML data.
+    $missingGroups = 0
+    $missingSuggestions = 0
+    for ($p = 0; $p -lt $xmlPlans.Count; $p++) {
+        $expectedGroups = @($xmlPlans[$p].SelectNodes('p:MissingIndexes/p:MissingIndexGroup', $ns))
+        $actualGroups = @($readPlans[$p].MissingIndexGroups | Where-Object { $null -ne $_ })
+        if ($actualGroups.Count -ne $expectedGroups.Count) { throw "Missing Index group count mismatch: $name." }
+        $scoped = @($read.Statements | ForEach-Object MissingIndexes | Where-Object { $_.Review.PlanKey -eq $readPlans[$p].PlanKey })
+        $cursor = 0
+        for ($g = 0; $g -lt $expectedGroups.Count; $g++) {
+            $expected = $expectedGroups[$g]
+            $actual = $actualGroups[$g]
+            $rows = @($expected.SelectNodes('p:MissingIndex', $ns))
+            if ($rows.Count -ne $actual.SuggestionCount -or
+                $actual.Impact -ne [double]::Parse($expected.GetAttribute('Impact'), [Globalization.CultureInfo]::InvariantCulture)) {
+                throw "Missing Index group records differ: $name."
+            }
+            for ($i = 0; $i -lt $rows.Count; $i++) {
+                $source = $rows[$i]
+                $item = $scoped[$cursor++]
+                if ($item.Review.GroupKey -cne $actual.GroupKey -or $item.Review.SuggestionIndex -ne $i + 1 -or
+                    $source.GetAttribute('Database') -cne $item.Database -or $source.GetAttribute('Schema') -cne $item.Schema -or
+                    $source.GetAttribute('Table') -cne $item.Table) { throw "Missing Index source scope mismatch: $name." }
+                $roles = @($source.SelectNodes('p:ColumnGroup', $ns))
+                if ($roles.Count -ne $item.Review.ColumnGroups.Count) { throw "Missing Index role count mismatch: $name." }
+                for ($j = 0; $j -lt $roles.Count; $j++) {
+                    $expectedRole = $roles[$j]
+                    $parsedRole = $item.Review.ColumnGroups[$j]
+                    $columns = @($expectedRole.SelectNodes('p:Column', $ns))
+                    if ($expectedRole.GetAttribute('Usage') -cne $parsedRole.Usage -or $columns.Count -ne $parsedRole.Columns.Count) {
+                        throw "Missing Index role mismatch: $name."
+                    }
+                    for ($c = 0; $c -lt $columns.Count; $c++) {
+                        if ($columns[$c].GetAttribute('Name') -cne $parsedRole.Columns[$c].Name -or
+                            [int]$columns[$c].GetAttribute('ColumnId') -ne $parsedRole.Columns[$c].ColumnId) {
+                            throw "Missing Index column or order mismatch: $name."
+                        }
+                    }
+                }
+            }
+            $missingGroups++
+        }
+        if ($scoped.Count -ne $cursor) { throw "Missing Index proposal count mismatch: $name." }
+        $missingSuggestions += $cursor
+    }
+    Write-Host "Missing Index fields verified: $name ($missingGroups groups, $missingSuggestions proposals)"
 
     $xmlOps = @($xml.SelectNodes('//p:QueryPlan//p:RelOp', $ns))
     $readOps = @($read.Statements | ForEach-Object Operators)

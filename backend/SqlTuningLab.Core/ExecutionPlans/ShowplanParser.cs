@@ -167,14 +167,11 @@ public static class ShowplanParser
 
         foreach (var warnings in element.Elements(Ns + "Warnings"))
             ReadWarnings(warnings, statement, plan, null);
-        foreach (var group in element.Elements(Ns + "MissingIndexes").Elements(Ns + "MissingIndexGroup"))
-            foreach (var missing in group.Elements(Ns + "MissingIndex"))
-                statement.MissingIndexes.Add(new((string?)missing.Attribute("Database"),
-                    (string?)missing.Attribute("Schema"), (string?)missing.Attribute("Table"), Number(group, "Impact"),
-                    Columns(missing, "EQUALITY"), Columns(missing, "INEQUALITY"), Columns(missing, "INCLUDE")));
+        var indexEvidence = new IndexQueryEvidence();
+        indexEvidence.ReadSuggestions(element, statement, plan, token);
         var start = statement.Operators.Count;
         foreach (var root in element.Elements(Ns + "RelOp"))
-            ReadRelOp(root, statement, plan, null, false, token, evidence);
+            ReadRelOp(root, statement, plan, null, false, token, evidence, indexEvidence);
         // Live captures may have counters before the root reaches the end of its stream.
         plan.CompletedRuntimeEvidence = plan.TimeStats?.ElapsedTimeMs is not null && plan.RootOperatorKeys.Count == 1 &&
             AdvancedPlanDiagnostics.CompletedRoot(statement.Operators[start]);
@@ -182,7 +179,7 @@ public static class ShowplanParser
     }
 
     private static void ReadRelOp(XElement element, PlanStatement statement, PlanQuery plan, PlanOperator? parent,
-        bool contextDependent, CancellationToken token, OperatorEvidencePool? evidence)
+        bool contextDependent, CancellationToken token, OperatorEvidencePool? evidence, IndexQueryEvidence indexEvidence)
     {
         token.ThrowIfCancellationRequested();
         var siblings = parent?.ChildOperatorKeys ?? plan.RootOperatorKeys;
@@ -196,6 +193,7 @@ public static class ShowplanParser
             SiblingOrder = siblings.Count + 1,
             ComparisonEvidence = evidence?.Read(element, element.Elements().Where(IsOperatorBody))
         };
+        op.IndexAccess = indexEvidence.ReadAccess(element, op.Category);
         siblings.Add(op.OperatorKey);
         plan.OperatorKeys.Add(op.OperatorKey);
         statement.Operators.Add(op);
@@ -212,7 +210,7 @@ public static class ShowplanParser
         }
 
         if (element.Element(Ns + "OutputList") is { } output)
-            ReadOperatorContent(output, statement, plan, op, token, evidence);
+            ReadOperatorContent(output, statement, plan, op, token, evidence, indexEvidence);
         foreach (var wrapper in element.Elements().Where(IsOperatorBody))
         {
             var inputIndex = 0;
@@ -221,11 +219,11 @@ public static class ShowplanParser
                 if (part.Name == Ns + "RelOp")
                 {
                     var loopsInner = wrapper.Name == Ns + "NestedLoops" && inputIndex > 0;
-                    ReadRelOp(part, statement, plan, op, contextDependent || loopsInner, token, evidence);
+                    ReadRelOp(part, statement, plan, op, contextDependent || loopsInner, token, evidence, indexEvidence);
                     inputIndex++;
                 }
                 else
-                    ReadOperatorContent(part, statement, plan, op, token, evidence);
+                    ReadOperatorContent(part, statement, plan, op, token, evidence, indexEvidence);
             }
         }
     }
@@ -244,7 +242,7 @@ public static class ShowplanParser
         or "UnionAll" or "WindowSpool" or "WindowAggregate" or "XcsScan";
 
     private static void ReadOperatorContent(XElement element, PlanStatement statement, PlanQuery plan,
-        PlanOperator op, CancellationToken token, OperatorEvidencePool? evidence)
+        PlanOperator op, CancellationToken token, OperatorEvidencePool? evidence, IndexQueryEvidence indexEvidence)
     {
         if (element.Name.Namespace != Ns || element.Name.LocalName is "RelOp" or "InternalInfo" or "QueryPlan")
             return;
@@ -253,15 +251,11 @@ public static class ShowplanParser
         foreach (var child in element.Elements())
         {
             if (child.Name == Ns + "RelOp" && element.Name == Ns + "Subquery" && element.Parent?.Name == Ns + "ScalarOperator")
-                ReadRelOp(child, statement, plan, op, true, token, evidence);
+                ReadRelOp(child, statement, plan, op, true, token, evidence, indexEvidence);
             else
-                ReadOperatorContent(child, statement, plan, op, token, evidence);
+                ReadOperatorContent(child, statement, plan, op, token, evidence, indexEvidence);
         }
     }
-
-    private static string[] Columns(XElement index, string usage) =>
-        index.Elements(Ns + "ColumnGroup").Where(g => (string?)g.Attribute("Usage") == usage)
-            .Elements(Ns + "Column").Attributes("Name").Select(a => a.Value).ToArray();
 
     private static void ReadWarnings(XElement warnings, PlanStatement statement, PlanQuery? plan, PlanOperator? op)
     {

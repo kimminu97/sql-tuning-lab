@@ -87,6 +87,17 @@ export function correlationBlocks(model: Correlation) {
             [label, planValue(before?.advanced?.[key]), planValue(after?.advanced?.[key])])),
         textBlock('Lookup의 RelOp 읽기와 SSMS 테이블 읽기는 각각 별도 수집 범위입니다. 표의 기록으로 성능 차이의 원인을 판정할 수 없습니다.'),
       ] : []),
+      ...([before, after].some(item => item?.indexReview && (item.indexReview.suggestions || item.indexReview.lookups || item.indexReview.recordedIndex)) ? [
+        tableBlock('Showplan 인덱스 검토 · 선택 QueryPlan', ['기록 범위', '튜닝 전', '튜닝 후', '차이'], [
+          planRow('Missing Index 원본 제안', plan => plan.indexReview?.suggestions),
+          planRow('동일 구성 그룹', plan => plan.indexReview?.repeated),
+          planRow('Lookup 접근 수', plan => plan.indexReview?.lookups),
+          planRow('선택 RelOp 사용 인덱스 기록', plan => plan.indexReview?.recordedIndex == null ? null :
+            plan.indexReview.recordedIndex ? '있음' : '없음'),
+          planRow('선택 RelOp 실제 실행 횟수 (회)', plan => plan.indexReview?.executions),
+        ]),
+        textBlock('Missing Index와 RelOp 읽기는 계획의 해당 범위에서, SSMS IO/TIME은 선택 회차의 범위에서 확인하세요. 전체 인덱스 정의와 변경 효과는 추가 검증이 필요합니다.'),
+      ] : []),
       ...([before, after].some(item => item?.bottlenecks) ? [
         tableBlock('Showplan 병목 후보 · 선택 QueryPlan', ['기록 범위', '튜닝 전', '튜닝 후', '차이'], [
           planRow('검토 후보 수', plan => plan.bottlenecks?.candidates),

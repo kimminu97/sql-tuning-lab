@@ -1,5 +1,6 @@
 
 import { metricDefinitions, metrics, reviewGroups } from '../bottleneckAnalysis';
+import { indexHoldLabels, relationshipKinds, relationshipLabels, type IndexHold } from '../indexAnalysis';
 import type { AnalysisSnapshot } from '../project/analysisSnapshot';
 import { noData, tableBlock, textBlock, type ReportBlock } from './reportSources';
 import { cardinalityHoldCodes, cardinalityHoldLabels } from '../planDiagnostics';
@@ -25,6 +26,15 @@ export function snapshotBlocks(snapshot: AnalysisSnapshot, needsSources: boolean
       plan.operators.map(row => [row.name, String(row.count)])));
     if (plan.warnings.length) blocks.push(tableBlock('이전 실행계획 경고', ['유형', '기록 건수'],
       plan.warnings.map(row => [row.name, String(row.count)])));
+    if (plan.indexReview) {
+      const { suggestions, targets, repeated, eligible, relationships, holds } = plan.indexReview;
+      blocks.push(textBlock('이전 인덱스 분석 스냅샷 · 원본 제안 ' + suggestions + '개 · 대상 ' + targets +
+        '개 · 동일 구성 ' + repeated + '개 · 초안 생성 가능 ' + eligible + '개'));
+      blocks.push(tableBlock('이전 인덱스 관계', ['관계', '건수'], relationshipKinds.map(kind =>
+        [relationshipLabels[kind], String(relationships[kind])])));
+      if (Object.keys(holds).length) blocks.push(tableBlock('이전 인덱스 초안 보류', ['사유', '건수'],
+        Object.entries(holds).map(([key, count]) => [indexHoldLabels[key as IndexHold], String(count)])));
+    }
     if (plan.bottlenecks) {
       const { candidates, groups, coverage, policy } = plan.bottlenecks;
       blocks.push(textBlock('이전 병목 후보 스냅샷 · ' + candidates + '개 · 정책 버전 ' + policy));

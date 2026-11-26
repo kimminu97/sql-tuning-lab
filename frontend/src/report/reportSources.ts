@@ -2,6 +2,8 @@
 import type { PlanOperator, PlanResult, PlanStatement, QueryPlan } from '../api/executionPlanApi';
 import type { BottleneckComparison } from '../bottleneckComparison';
 import { bottleneckBlocks, bottleneckComparisonBlocks } from './bottleneckReport';
+import type { IndexComparison } from '../indexComparison';
+import { reportIndexComparison, reportIndexReview } from './indexReport';
 import type { AnalysisResult } from '../types/analysis';
 import { cardinalityHoldLabels, comparePlanDiagnostics, planRuleNames, recordedPlanRules, summarizePlanDiagnostics } from '../planDiagnostics';
 import { advancedComparisonRows, advancedPlanSummary, unsigned } from '../advancedPlanEvidence';
@@ -142,6 +144,7 @@ export function reportFromPlan(plan: PlanResult | null): ReportSource {
       ...['RequestedMemory', 'GrantedMemory', 'MaxUsedMemory'].map(field => unsigned(values[field]) ?? missing),
       item.memoryGrant.completedRuntimeEvidence ? '실행 완료 근거 있음' : '계산 보류 · 실행 완료 근거 부족']];
   }));
+  const indexReview = reportIndexReview(plan);
   return {
     facts: [
       textBlock('파일 분석됨 · 문장 ' + plan.statements.length + '개 · RelOp ' + ops.length + '개 · ' + runtime),
@@ -163,9 +166,10 @@ export function reportFromPlan(plan: PlanResult | null): ReportSource {
         `PLAN006 · 사용 통계 기록 ${advanced.stats}건 · 통계 XML 경고 ${advanced.statsWarnings}건`)] : []),
       ...(advanced.held ? [textBlock(`메모리·Lookup 및 통계의 계산·형식 판단 보류 ${advanced.held}건`)] : []),
       ...bottleneckBlocks(plan.statements),
+      ...indexReview.facts,
     ],
     review: [...(indexes ? ['Missing Index 기록의 기존 인덱스와 중복 및 쓰기 비용을 확인하세요.'] : []),
-      ...planDiagnosticReview(diagnostics.count)],
+      ...planDiagnosticReview(diagnostics.count), ...indexReview.review],
   };
 }
 
@@ -213,9 +217,10 @@ export function reportFromComparison(input: {
   operatorComparison: ReturnType<typeof operatorMetrics> | null;
   structure: ComparisonRow[];
   bottlenecks?: BottleneckComparison;
+  indexes?: IndexComparison;
 }): ComparisonReport {
   const { scope, before, after, manual, beforePlan, afterPlan, metrics, indexChange, matches, confirmed,
-    selected, operatorComparison, structure, bottlenecks } = input;
+    selected, operatorComparison, structure, bottlenecks, indexes } = input;
   const comparedPhysical = compareCounts(before.operators.map(op => allowed(op.physicalOp, physicalTypes)),
     after.operators.map(op => allowed(op.physicalOp, physicalTypes)));
   const physicalRows = comparedPhysical.map(row => [row.name, String(row.before), String(row.after), String(row.after - row.before)]);
@@ -242,6 +247,7 @@ export function reportFromComparison(input: {
       .filter(row => ['QueryPlan 수', '전체 RelOp 수', '문장 추정 비용', 'XML 경고 수', 'Missing Index 항목 수'].includes(row.label)))),
     textBlock('Missing Index · ' + indexChange),
     ...(bottlenecks ? bottleneckComparisonBlocks(bottlenecks) : []),
+    ...(indexes ? reportIndexComparison(indexes) : []),
     ...(physicalRows.length ? [tableBlock('물리 연산자 유형별 변화', changeHeaders, physicalRows)] : []),
     ...(logicalRows.length ? [tableBlock('논리 연산자 유형별 변화', changeHeaders, logicalRows)] : []),
     ...(warningRows.length ? [tableBlock('XML 경고 유형별 변화', changeHeaders, warningRows)] : []),
