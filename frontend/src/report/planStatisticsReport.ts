@@ -87,6 +87,14 @@ export function correlationBlocks(model: Correlation) {
             [label, planValue(before?.advanced?.[key]), planValue(after?.advanced?.[key])])),
         textBlock('Lookup의 RelOp 읽기와 SSMS 테이블 읽기는 각각 별도 수집 범위입니다. 표의 기록으로 성능 차이의 원인을 판정할 수 없습니다.'),
       ] : []),
+      ...([before, after].some(item => item?.bottlenecks) ? [
+        tableBlock('Showplan 병목 후보 · 선택 QueryPlan', ['기록 범위', '튜닝 전', '튜닝 후', '차이'], [
+          planRow('검토 후보 수', plan => plan.bottlenecks?.candidates),
+          planRow('명시적 PLAN 경고 수', plan => plan.bottlenecks?.warnings),
+          planRow('선택 RelOp 논리적 읽기 기록 (페이지)', plan => plan.bottlenecks?.logicalReads),
+        ]),
+        textBlock('SSMS는 선택 회차의 실측 중앙값과 표본 수를 표시합니다. 특정 RelOp나 경고의 원인 관계는 별도 검증이 필요합니다.'),
+      ] : []),
       textBlock('Showplan 런타임 차이는 이 화면에서 보류합니다. 연산자 비교 화면에서 각 작업자와 기존 비교 기준을 확인하세요.'),
     ] : [textBlock('선택한 Showplan 자료 없음')]),
     { kind: 'list' as const, items: [

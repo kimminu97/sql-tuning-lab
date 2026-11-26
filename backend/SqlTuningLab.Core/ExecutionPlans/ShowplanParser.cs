@@ -147,10 +147,21 @@ public static class ShowplanParser
     {
         var index = statement.QueryPlans.Count + 1;
         var time = element.Element(Ns + "QueryTimeStats");
+        var degree = Integer(element, "DegreeOfParallelism");
+        var effectiveDegree = Integer(element, "EffectiveDegreeOfParallelism");
         var plan = new PlanQuery($"{statement.StatementKey}/p{index}", index,
             (string?)element.Parent?.Attribute("OperationType"), Integer(element, "QueryVariantID"))
         {
-            TimeStats = time is null ? null : new(CounterText(time, "CpuTime"), CounterText(time, "ElapsedTime"))
+            TimeStats = time is null ? null : new(CounterText(time, "CpuTime"), CounterText(time, "ElapsedTime")),
+            ExclusiveProfileTimeActive = ((string?)element.Attribute("ExclusiveProfileTimeActive"))?.Trim() switch
+            {
+                "true" or "1" => true,
+                "false" or "0" => false,
+                _ => null
+            },
+            DegreeOfParallelism = degree,
+            UnsupportedWorkerScope = (element.Attribute("DegreeOfParallelism") is not null && degree != 1) ||
+                (element.Attribute("EffectiveDegreeOfParallelism") is not null && effectiveDegree != 1)
         };
         statement.QueryPlans.Add(plan);
 
@@ -164,7 +175,10 @@ public static class ShowplanParser
         var start = statement.Operators.Count;
         foreach (var root in element.Elements(Ns + "RelOp"))
             ReadRelOp(root, statement, plan, null, false, token, evidence);
-        AdvancedPlanDiagnostics.ReadQueryRecords(element, statement, plan, start);
+        // Live captures may have counters before the root reaches the end of its stream.
+        plan.CompletedRuntimeEvidence = plan.TimeStats?.ElapsedTimeMs is not null && plan.RootOperatorKeys.Count == 1 &&
+            AdvancedPlanDiagnostics.CompletedRoot(statement.Operators[start]);
+        AdvancedPlanDiagnostics.ReadQueryRecords(element, statement, plan);
     }
 
     private static void ReadRelOp(XElement element, PlanStatement statement, PlanQuery plan, PlanOperator? parent,
@@ -327,6 +341,9 @@ public static class ShowplanParser
             Sum(counters, "ActualRowsRead")?.ToString(CultureInfo.InvariantCulture), average, ratio, ratio is >= 10 or <= 0.1)
         {
             EstimateRowsWithoutRowGoal = withoutRowGoal,
+            EstimateCpu = Number(op, "EstimateCPU"),
+            EstimateIo = Number(op, "EstimateIO"),
+            SerialRuntime = serial && !exchange,
             ActualEndOfScans = endOfScans?.ToString(CultureInfo.InvariantCulture),
             ComparisonLimitation = limitation,
             // Preserve the legacy ratio for older excerpts and require the XSD counter for PLAN003 evidence.
@@ -339,9 +356,11 @@ public static class ShowplanParser
                     ? (string?)c.Attribute("ActualExecutionMode") : null,
                 CpuTimeMs = CounterText(c, "ActualCPUms"),
                 ElapsedTimeMs = CounterText(c, "ActualElapsedms"),
-                ActualLogicalReads = lookup is null ? null : CounterText(c, "ActualLogicalReads"),
-                ActualPhysicalReads = lookup is null ? null : CounterText(c, "ActualPhysicalReads"),
-                ActualReadAheads = lookup is null ? null : CounterText(c, "ActualReadAheads")
+                ActualLogicalReads = CounterText(c, "ActualLogicalReads"),
+                ActualPhysicalReads = CounterText(c, "ActualPhysicalReads"),
+                ActualReadAheads = CounterText(c, "ActualReadAheads"),
+                ActualRebinds = CounterText(c, "ActualRebinds"),
+                ActualRewinds = CounterText(c, "ActualRewinds")
             }).ToArray()
         };
     }

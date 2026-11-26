@@ -1,4 +1,5 @@
 
+import { metricDefinitions, metrics, reviewGroups } from '../bottleneckAnalysis';
 import type { AnalysisSnapshot } from '../project/analysisSnapshot';
 import { noData, tableBlock, textBlock, type ReportBlock } from './reportSources';
 import { cardinalityHoldCodes, cardinalityHoldLabels } from '../planDiagnostics';
@@ -24,6 +25,14 @@ export function snapshotBlocks(snapshot: AnalysisSnapshot, needsSources: boolean
       plan.operators.map(row => [row.name, String(row.count)])));
     if (plan.warnings.length) blocks.push(tableBlock('이전 실행계획 경고', ['유형', '기록 건수'],
       plan.warnings.map(row => [row.name, String(row.count)])));
+    if (plan.bottlenecks) {
+      const { candidates, groups, coverage, policy } = plan.bottlenecks;
+      blocks.push(textBlock('이전 병목 후보 스냅샷 · ' + candidates + '개 · 정책 버전 ' + policy));
+      blocks.push(tableBlock('이전 검토 그룹', ['그룹', '후보'], Object.entries(groups).map(([key, count]) =>
+        [reviewGroups[key as keyof typeof reviewGroups], String(count)])));
+      blocks.push(tableBlock('이전 지표 비교 범위', ['지표', '비교 가능', '보류'], metrics.map(metric =>
+        [metricDefinitions[metric].label, String(coverage[metric].comparable), String(coverage[metric].held)])));
+    }
     if (plan.diagnostics) {
       blocks.push(tableBlock('이전 계획 진단 건수', ['규칙', '기록 건수'],
         plan.diagnostics.rules.map(row => [row.name, String(row.count)])));

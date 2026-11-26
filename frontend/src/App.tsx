@@ -1,4 +1,5 @@
 import { ExecutionPlanPanel } from './components/ExecutionPlanPanel';
+import type { PlanDiagnosticLink } from './components/BottleneckPanel';
 import { PlanComparisonPanel } from './components/PlanComparisonPanel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { analyzeSql } from './api/analysisApi';
@@ -49,6 +50,25 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     for (const key of session.manual.keys()) connected.set(key, 'manual');
     return connected;
   }, [session]);
+  const linkedDiagnostics = useMemo(() => {
+    if (!session) return undefined;
+    const counts = new Map<string, Map<string, number>>();
+    for (const finding of session.analysis.findings) {
+      if (!finding.statementKey) continue;
+      let found = counts.get(finding.statementKey);
+      if (!found) counts.set(finding.statementKey, found = new Map());
+      found.set(finding.ruleId, (found.get(finding.ruleId) ?? 0) + 1);
+    }
+    const byPlan = new Map<string, PlanDiagnosticLink>();
+    for (const statement of session.analysis.statements ?? []) {
+      const link = links.linkFor(statement.statementKey);
+      if (!link.planStatementKey || (link.status !== 'manual' && link.status !== 'automatic')) continue;
+      let entries = byPlan.get(link.planStatementKey);
+      if (!entries) byPlan.set(link.planStatementKey, entries = []);
+      entries.push({ kind: link.status, counts: [...(counts.get(statement.statementKey) ?? [])].map(([rule, count]) => ({ rule, count })) });
+    }
+    return byPlan;
+  }, [session, links.linkFor]);
   const navigation = openLink && session && openLink.analysis === session.analysis && openLink.upload === session.upload &&
     links.linkFor(openLink.sqlStatementKey).planStatementKey === openLink.planStatementKey ? openLink : null;
 
@@ -141,7 +161,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
           links.setManual(key, target);
           setOpenLink(previous => previous?.sqlStatementKey === key ? null : previous);
         }} open={openPlan} />}
-      <ExecutionPlanPanel onUpload={changeUpload} navigation={navigation}
+      <ExecutionPlanPanel onUpload={changeUpload} navigation={navigation} linkedDiagnostics={linkedDiagnostics}
         reviewed={navigation ? session?.reviewed.get(navigation.sqlStatementKey) : undefined}
         onReview={navigation ? review => links.markOperator(navigation.sqlStatementKey, review) : undefined} />
       <PlanComparisonPanel onReport={setComparisonReport} onInputChange={changeComparisonInput} onEvidence={setPlanEvidence} />

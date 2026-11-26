@@ -19,6 +19,8 @@ const joins = ['Inner Join', 'Left Outer Join', 'Right Outer Join', 'Full Outer 
 export const structureLabels = [...structuralTypes, ...joins];
 const safeCounter = (value: string | null | undefined) => value != null && /^\d+$/.test(value) ? value : null;
 
+import { analyzeBottlenecks, metricValue } from '../bottleneckAnalysis';
+
 export type PlanEvidence = NonNullable<ReturnType<typeof planEvidence>>;
 export function planEvidence(file: object | undefined, statement?: PlanStatement, query?: QueryPlan, selected?: PlanOperator | null) {
   if (!file || !statement) return null;
@@ -42,6 +44,9 @@ export function planEvidence(file: object | undefined, statement?: PlanStatement
     }
   }
   const advanced = advancedPlanSummary(scoped);
+  const review = query ? analyzeBottlenecks(statement, query) : undefined;
+  const candidate = selected?.operatorKey ? review?.byOperator.get(selected.operatorKey) : undefined;
+  const logical = candidate?.observations?.logical;
   const grant = scoped.find(item => item.evidenceType === 'memory-grant')?.memoryGrant;
   return {
     file, statementKey: statement.statementKey ?? null, planKey: query?.planKey ?? null,
@@ -51,6 +56,8 @@ export function planEvidence(file: object | undefined, statement?: PlanStatement
     structure: structureLabels.map(label => ({ label, count: counts.get(label) ?? 0 })),
     runtime: operators.some(op => op.counterCount > 0) || cpu !== null || elapsed !== null,
     cpu, elapsed, diagnosticCounts,
+    bottlenecks: review ? { candidates: review.candidates.length, warnings: review.warningCount,
+      logicalReads: logical?.value === undefined ? null : metricValue(logical.value) } : undefined,
     advanced: diagnosticCounts ? { ...advanced, grantedKb: unsigned(grant?.recordedMetrics.GrantedMemory),
       maxUsedKb: unsigned(grant?.recordedMetrics.MaxUsedMemory) } : null,
     operator: selected ? { key: selected.operatorKey!, nodeId: selected.nodeId, estimateRows: selected.estimateRows,

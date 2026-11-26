@@ -1,6 +1,7 @@
 
 import { conditionKeys, metricKeys, parseMeasurement, type Measurements } from '../report/measurements';
-import { comparisonModes, counterStates, holdReasons, operatorLabels, ruleIds, runtimeStates, warningLabels,
+import { bottleneckPolicyVersion, metrics } from '../bottleneckAnalysis';
+import { bottleneckGroups, comparisonModes, counterStates, holdReasons, operatorLabels, ruleIds, runtimeStates, warningLabels,
   type AnalysisSnapshot } from './analysisSnapshot';
 import { hasSideValues, hasSsmsValues, maxRuns, runStates, type SsmsSummary } from '../statistics/ssmsMeasurements';
 import { maxCounter, maxMessageBytes, maxRecords } from '../statistics/ssmsParser';
@@ -172,13 +173,27 @@ function validateSnapshot(value: unknown) {
   if (snapshot.sql === null && snapshot.plan === null && snapshot.comparison === null) invalid();
   if (snapshot.sql !== null) validateCountRows(shape(snapshot.sql, ['diagnostics']).diagnostics, ruleIds, ['count']);
   if (snapshot.plan !== null) {
-    const optional = Object.hasOwn(object(snapshot.plan), 'diagnostics') ? ['diagnostics'] : [];
+    const optional = ['diagnostics', 'bottlenecks'].filter(key => Object.hasOwn(object(snapshot.plan), key));
     const plan = shape(snapshot.plan, ['statements', 'operators', 'warnings', 'missingIndexCount', 'runtime', 'timeRecordCount', ...optional]);
     for (const key of ['statements', 'missingIndexCount', 'timeRecordCount']) countValue(plan[key]);
     enumValue(plan.runtime, runtimeStates);
     validateCountRows(plan.operators, operatorLabels, ['count']);
     validateCountRows(plan.warnings, warningLabels, ['count']);
-    if (optional.length) {
+    if (optional.includes('bottlenecks')) {
+      const summary = shape(plan.bottlenecks, ['policy', 'candidates', 'groups', 'coverage']);
+      if (summary.policy !== bottleneckPolicyVersion) invalid();
+      countValue(summary.candidates);
+      const groups = shape(summary.groups, bottleneckGroups);
+      for (const group of bottleneckGroups) countValue(groups[group]);
+      if (Object.values(groups).reduce<number>((sum, value) => sum + Number(value), 0) !== summary.candidates) invalid();
+      const coverage = shape(summary.coverage, metrics);
+      for (const metric of metrics) {
+        const counts = shape(coverage[metric], ['comparable', 'held']);
+        countValue(counts.comparable);
+        countValue(counts.held);
+      }
+    }
+    if (optional.includes('diagnostics')) {
       const details = shape(plan.diagnostics, ['rules', 'warnings', 'holds']);
       validateCountRows(details.rules, planRuleIds, ['count']);
       validateCountRows(details.holds, cardinalityHoldCodes, ['count']);

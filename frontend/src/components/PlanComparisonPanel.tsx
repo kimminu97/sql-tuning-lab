@@ -21,6 +21,9 @@ type PublishReport = (report: ComparisonReport | null) => void;
 type PublishEvidence = (plans: SideMap<PlanEvidence | null>) => void;
 type FileIdentities = SideMap<object | undefined>;
 
+import { compareBottlenecks } from '../bottleneckComparison';
+import { BottleneckComparisonDetails } from './BottleneckComparisonDetails';
+
 export function PlanComparisonPanel({ onReport, onInputChange, onEvidence }: {
   onReport?: PublishReport;
   onInputChange?: () => void;
@@ -246,6 +249,9 @@ function ComparedStatements({ before, after, manual, onReport, files, onEvidence
   const [afterNode, setAfterNode] = useState(() => initialEvidence.after?.file === files.after
     ? initialOperator(after, afterQuery, initialEvidence.after) : null);
   const [confirmed, setConfirmed] = useState<OperatorPair[]>([]);
+  const bottlenecks = useMemo(() => compareBottlenecks(before, beforeQuery, after, afterQuery,
+    beforeNode && afterNode ? { before: beforeNode, after: afterNode } : undefined, confirmed),
+  [before, beforeQuery, after, afterQuery, beforeNode, afterNode, confirmed]);
   const advanced = useMemo(() => advancedComparisonRows(before, after, beforeQuery, afterQuery,
     beforeNode && afterNode ? { before: beforeNode, after: afterNode } : undefined, confirmed),
   [before, after, beforeQuery, afterQuery, beforeNode, afterNode, confirmed]);
@@ -270,15 +276,16 @@ function ComparedStatements({ before, after, manual, onReport, files, onEvidence
   const report = useMemo(() => onReport ? reportFromComparison({ scope: reportScope, before, after, manual,
     beforePlan: beforeQuery, afterPlan: afterQuery, metrics, indexChange, matches, confirmed,
     selected: beforeNode && afterNode ? { before: beforeNode, after: afterNode } : undefined,
-    operatorComparison: comparison, structure }) : null,
+    operatorComparison: comparison, structure, bottlenecks }) : null,
   [onReport, reportScope, before, after, manual, beforeQuery, afterQuery, metrics, indexChange, matches, confirmed,
-    beforeNode, afterNode, comparison, structure]);
+    beforeNode, afterNode, comparison, structure, bottlenecks]);
   useLayoutEffect(() => {
     onReport?.(report);
   }, [onReport, report]);
   return (
     <>
       <ComparisonTable label="문장 비교 요약" rows={metrics.overview} />
+      <BottleneckComparisonDetails result={bottlenecks} />
       {(diagnostics.left.available || diagnostics.right.available) && <section aria-label="전후 계획 진단">
         <ComparisonTable label="전후 계획 진단 기록" rows={diagnostics.rules.map(row => ({
           label: row.rule, before: row.before, after: row.after, change: row.change,

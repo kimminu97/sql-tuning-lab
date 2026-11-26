@@ -34,6 +34,14 @@ public record PlanQuery(string PlanKey, int PlanIndex, string? OperationType, in
     public List<string> OperatorKeys { get; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PlanQueryTime? TimeStats { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ExclusiveProfileTimeActive { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DegreeOfParallelism { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UnsupportedWorkerScope { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CompletedRuntimeEvidence { get; internal set; }
 }
 
 public record PlanQueryTime(string? CpuTimeMs, string? ElapsedTimeMs);
@@ -58,6 +66,12 @@ public record PlanOperator(int StatementId, int? NodeId, string? PhysicalOp, str
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CardinalityHoldReason { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? EstimateCpu { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? EstimateIo { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SerialRuntime { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? PlanDiagnosticRules { get; internal set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OperatorComparisonEvidence? ComparisonEvidence { get; init; }
@@ -78,6 +92,10 @@ public record PlanWorkerCounter(int? Thread, int? BrickId, string? ActualRows, s
     public string? ActualPhysicalReads { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ActualReadAheads { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActualRebinds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActualRewinds { get; init; }
 }
 public record PlanWarning(int? NodeId, string Kind);
 public record PlanDiagnostic(string DiagnosticId, string RuleId, string RuleName, string Category,

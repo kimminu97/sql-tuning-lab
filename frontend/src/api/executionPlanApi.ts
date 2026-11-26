@@ -38,6 +38,9 @@ export interface PlanOperator {
   warningKinds?: string[];
   planDiagnosticRules?: PlanDiagnosticRule[];
   cardinalityHoldReason?: string;
+  estimateCpu?: number;
+  estimateIo?: number;
+  serialRuntime?: boolean;
   comparisonEvidence?: OperatorComparisonEvidence;
   workerCounters?: {
     thread: number | null; brickId: number | null; actualRows: string | null;
@@ -48,6 +51,8 @@ export interface PlanOperator {
     actualLogicalReads?: string | null;
     actualPhysicalReads?: string | null;
     actualReadAheads?: string | null;
+    actualRebinds?: string | null;
+    actualRewinds?: string | null;
   }[];
 }
 
@@ -114,6 +119,10 @@ export interface QueryPlan {
   rootOperatorKeys: string[];
   operatorKeys: string[];
   timeStats?: { cpuTimeMs: string | null; elapsedTimeMs: string | null };
+  exclusiveProfileTimeActive?: boolean;
+  degreeOfParallelism?: number;
+  unsupportedWorkerScope?: boolean;
+  completedRuntimeEvidence?: boolean;
 }
 
 export interface PlanStatement {

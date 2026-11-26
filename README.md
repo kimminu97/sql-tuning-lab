@@ -73,6 +73,15 @@ npm.cmd run dev
 
 전후 비교와 SSMS 통합 분석에는 범위별 기록이 표시됩니다. RelOp의 읽기와 SSMS 테이블 읽기는 각각의 범위에서 검토하세요. 보고서와 프로젝트는 원본과 개체명을 제외한 요약을 제공합니다. [세부 규칙, 보류 기준과 공개 Showplan 검증](docs/phase10/memory-lookup-statistics-diagnostics-design.md)
 
+### 병목 후보와 지표별 검토 순위
+
+1. `.sqlplan`을 열고 문장과 QueryPlan을 고른 뒤 **병목 후보 분석**을 펼칩니다.
+2. **검토 지표**에서 읽기, CPU, 경과시간, 실행 횟수, 행 수 차이 또는 추정 비용을 고릅니다. 비교 가능 건수와 보류 이유를 함께 확인합니다.
+3. 후보의 **후보 근거 보기**에서 PLAN 진단, 작업자 기록과 검증 절차를 확인합니다. **연산자 상세로 이동**은 그래프 또는 목록의 해당 노드에 포커스를 연결합니다.
+4. 전후 파일을 올린 뒤 **전후 병목 후보 검토**를 엽니다. 대응을 사용자 확인한 연산자의 비교 가능한 수치 변화와 계획별 순위를 확인할 수 있습니다. **실행계획 · SSMS 통합 분석**에는 별도 실측 기록이 표시됩니다.
+
+명시적 PLAN 경고와 지표 순위는 검토 순서를 제시합니다. 실제 영향은 동일한 조건의 반복 측정과 실행 결과 검증으로 확인하세요. 비교 범위와 시간 의미가 확인되지 않은 기록은 순위가 보류됩니다. [지표·보류 정책과 검증](docs/phase10/bottleneck-analysis-design.md) · [합성 예제](backend/SqlTuningLab.Tests/Fixtures/Showplan/bottleneck-2022.sqlplan)
+
 ## SQL 진단과 실행계획 연결
 
 1. 편집기에 `SELECT * FROM dbo.LinkSample`을 입력하고 **SQL 분석**을 누릅니다. [문장 연결용 합성 실행계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/link-2022.sqlplan)을 엽니다.

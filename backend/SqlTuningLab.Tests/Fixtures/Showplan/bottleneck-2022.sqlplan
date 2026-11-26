@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic SQL Server 2022 Showplan fixture with hand-calculated ranking expectations. -->
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.571" Build="16.0.1000.6">
+  <BatchSequence><Batch><Statements>
+    <StmtSimple StatementId="1" StatementType="SELECT" StatementText="SELECT Id FROM dbo.SYNTHETIC_PRIVATE_PLAN10C" StatementSubTreeCost="0.25">
+      <QueryPlan DegreeOfParallelism="1" ExclusiveProfileTimeActive="true">
+        <Warnings><MemoryGrantWarning GrantWarningKind="Excessive Grant" RequestedMemory="1280" GrantedMemory="1024" MaxUsedMemory="64"/></Warnings>
+        <MemoryGrantInfo SerialRequiredMemory="64" SerialDesiredMemory="128" RequestedMemory="1280" GrantedMemory="1024" MaxUsedMemory="64"/>
+        <QueryTimeStats CpuTime="51" ElapsedTime="45"/>
+        <RelOp NodeId="0" PhysicalOp="Nested Loops" LogicalOp="Inner Join" Parallel="false" EstimateRows="2" EstimatedTotalSubtreeCost="0.25"
+               AvgRowSize="8" EstimateCPU="0.002" EstimateIO="0" EstimateRebinds="0" EstimateRewinds="0">
+          <OutputList/>
+          <Warnings><SpillToTempDb SpillLevel="1" SpilledThreadCount="1"/></Warnings>
+          <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualExecutions="1" ActualRows="20" ActualEndOfScans="1"
+             ActualExecutionMode="Row" ActualCPUms="0" ActualElapsedms="3"/></RunTimeInformation>
+          <NestedLoops Optimized="false">
+            <RelOp NodeId="1" PhysicalOp="Clustered Index Seek" LogicalOp="Key Lookup" Parallel="false" EstimateRows="1" EstimatedTotalSubtreeCost="0.1"
+                   AvgRowSize="8" EstimateCPU="0.002" EstimateIO="0.07" EstimateRebinds="0" EstimateRewinds="0">
+              <OutputList/>
+              <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualExecutions="40" ActualRows="10" ActualRowsRead="100" ActualEndOfScans="40"
+                 ActualExecutionMode="Row" ActualCPUms="49" ActualElapsedms="12" ActualLogicalReads="18446744073709551615"
+                 ActualPhysicalReads="0" ActualReadAheads="5" ActualRebinds="20" ActualRewinds="20"/></RunTimeInformation>
+              <IndexScan Ordered="false" Lookup="true"><Object Database="[SYNTHETIC_PRIVATE_PLAN10C_DB]" Schema="[dbo]"
+                 Table="[SYNTHETIC_PRIVATE_PLAN10C_T]" Index="[SYNTHETIC_PRIVATE_PLAN10C_ix]" IndexKind="Clustered"/></IndexScan>
+            </RelOp>
+            <RelOp NodeId="2" PhysicalOp="Index Scan" LogicalOp="Index Scan" Parallel="false" EstimateRows="10" EstimatedTotalSubtreeCost="0.1"
+                   AvgRowSize="8" EstimateCPU="0.003" EstimateIO="0.08" EstimateRebinds="1" EstimateRewinds="1">
+              <OutputList/>
+              <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualExecutions="2" ActualRows="1000" ActualRowsRead="1000000" ActualEndOfScans="2"
+                 ActualExecutionMode="Row" ActualCPUms="49" ActualElapsedms="35" ActualLogicalReads="80000"
+                 ActualPhysicalReads="8" ActualReadAheads="0" ActualRebinds="1" ActualRewinds="1"/></RunTimeInformation>
+              <IndexScan Ordered="false"><Object Schema="[dbo]" Table="[SyntheticScan]" Index="[SyntheticIndex]" IndexKind="NonClustered"/></IndexScan>
+            </RelOp>
+          </NestedLoops>
+        </RelOp>
+        <ParameterList><ColumnReference Column="@SYNTHETIC_PRIVATE_PLAN10C_P" ParameterCompiledValue="(3777273)"/></ParameterList>
+      </QueryPlan>
+    </StmtSimple>
+    <StmtSimple StatementId="2" StatementType="SELECT" StatementText="SELECT 2">
+      <QueryPlan>
+        <RelOp NodeId="1" PhysicalOp="Index Seek" LogicalOp="Index Seek" Parallel="false" EstimateRows="1" EstimatedTotalSubtreeCost="0.02"
+               AvgRowSize="8" EstimateCPU="0" EstimateIO="0.02" EstimateRebinds="0" EstimateRewinds="0">
+          <OutputList/>
+          <IndexScan Ordered="false"><Object Schema="[dbo]" Table="[SyntheticEstimate]" Index="[SyntheticIndex]" IndexKind="NonClustered"/></IndexScan>
+        </RelOp>
+      </QueryPlan>
+    </StmtSimple>
+  </Statements></Batch></BatchSequence>
+</ShowPlanXML>

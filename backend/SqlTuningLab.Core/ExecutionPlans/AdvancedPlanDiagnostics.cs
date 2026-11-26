@@ -32,13 +32,11 @@ internal static class AdvancedPlanDiagnostics
     private static readonly string[] LookupLimits = ["Lookup은 접근 방식입니다. RelOp의 누적 읽기는 SSMS 테이블 단위 읽기와 별도입니다."];
     private static readonly string[] StatisticsLimits = ["컴파일 당시 XML의 기록입니다. 현재 DB의 통계 품질 및 행 수 차이의 원인은 미확인입니다."];
 
-    public static void ReadQueryRecords(XElement element, PlanStatement statement, PlanQuery plan, int firstOperator)
+    public static void ReadQueryRecords(XElement element, PlanStatement statement, PlanQuery plan)
     {
         if (element.Element(Ns + "MemoryGrantInfo") is { } grant)
         {
-            // Use root workers in this QueryPlan only. Partial live captures can contain runtime attributes.
-            var completed = plan.TimeStats?.ElapsedTimeMs is not null && plan.RootOperatorKeys.Count == 1 &&
-                firstOperator < statement.Operators.Count && CompletedRoot(statement.Operators[firstOperator]);
+            var completed = plan.CompletedRuntimeEvidence;
             var values = ReadMetrics(grant, MemoryFields);
             var requested = Value(values.GetValueOrDefault("RequestedMemory"));
             var granted = Value(values.GetValueOrDefault("GrantedMemory"));
@@ -86,7 +84,7 @@ internal static class AdvancedPlanDiagnostics
             statistics: new(records, null, null));
     }
 
-    private static bool CompletedRoot(PlanOperator root) =>
+    internal static bool CompletedRoot(PlanOperator root) =>
         root.WorkerCounters.Any(worker => Value(worker.ActualExecutions) > 0) &&
         root.WorkerCounters.All(worker => Value(worker.ActualExecutions) is decimal count &&
             (count == 0 || Value(worker.ActualEndOfScans) >= count));

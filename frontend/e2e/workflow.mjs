@@ -8,6 +8,8 @@ import { measureDenseDiagnostics, verifyGoldenNavigation } from './validation-wo
 import { searchPredicateScale, searchPredicateWorkflow } from './search-predicate-workflow.mjs';
 import { findingPagesWorkflow, sharedFindingLocations } from './finding-pages-workflow.mjs';
 import { advancedIntegrationWorkflow, advancedScaleWorkflow, lookupWorkflow, memoryGrantWorkflow, statisticsRecordWorkflow } from './advanced-plan-workflow.mjs';
+import { bottleneckComparisonWorkflow, bottleneckExportWorkflow, bottleneckRankingWorkflow, bottleneckScaleWorkflow,
+  bottleneckScopeWorkflow } from './bottleneck-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -29,7 +31,7 @@ after(async () => {
   if (!stack) return;
   try {
     // This suite sends synthetic source only. Neither transfer bodies nor parse errors may be logged with it.
-    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
+    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
   } finally { await stack.stop(); }
 });
 const e2e = (name, scenario, viewport) => test(name, { timeout: 60_000 }, t => withPage(stack, (page, context) =>
@@ -313,6 +315,13 @@ e2e('32 advanced diagnostics, SSMS scope, safe downloads and restored snapshot',
   advancedIntegrationWorkflow(stack, page), { width: 360, height: 850 });
 e2e('33 advanced diagnostics scale, deferred statistics and graph focus', (page, context, t) =>
   advancedScaleWorkflow(page, t), { width: 360, height: 850 });
+
+e2e('34 bottleneck rankings, time holds and accessible graph focus', bottleneckRankingWorkflow, { width: 360, height: 850 });
+e2e('35 bottleneck evidence scope, multiple PLAN records and SQL links', bottleneckScopeWorkflow);
+e2e('36 confirmed bottleneck comparison and independent SSMS observations', bottleneckComparisonWorkflow);
+e2e('37 bottleneck exports, private data removal and restored snapshot', page => bottleneckExportWorkflow(stack, page));
+e2e('38 bottleneck scale, keyboard pagination, >500 fallback and stale uploads', (page, context, t) =>
+  bottleneckScaleWorkflow(page, t), { width: 360, height: 850 });
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

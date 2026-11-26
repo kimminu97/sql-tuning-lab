@@ -29,12 +29,15 @@ function Compare-Records($expected, $actual, [string]$case, [string]$category) {
     $left = @($expected | Sort-Object)
     $right = @($actual | Sort-Object)
     if ($left.Count -ne $right.Count -or ($left -join [char]10) -cne ($right -join [char]10)) {
+        if ($category -in 'QueryPlan time fields', 'estimated operator costs', 'privacy-safe runtime fields') {
+            Compare-Object $left $right -CaseSensitive | Select-Object -First 8 | Out-Host
+        }
         throw "Independent record comparison failed for $case / $category."
     }
 }
 
 function Record-Key($fields) {
-    ($fields | ForEach-Object { if ($null -eq $_ -or $_ -eq '') { '<missing>' } else { [string]$_ } }) -join '|'
+    ($fields | ForEach-Object { if ($null -eq $_ -or ($_ -is [string] -and $_ -eq '')) { '<missing>' } else { [string]$_ } }) -join '|'
 }
 
 $core = [Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath $CoreAssembly).Path)
@@ -49,6 +52,21 @@ $paths += Join-Path $fixtureDirectory 'advanced-before-2022.sqlplan'
 $paths += Join-Path $fixtureDirectory 'advanced-after-2022.sqlplan'
 $paths += Join-Path $fixtureDirectory 'diagnostics-2012.sqlplan'
 $paths += Join-Path $fixtureDirectory 'diagnostics-2022.sqlplan'
+$paths += Join-Path $fixtureDirectory 'bottleneck-2022.sqlplan'
+$workerNames = 'Thread', 'BrickId', 'ActualExecutionMode', 'ActualCPUms', 'ActualElapsedms', 'ActualLogicalReads',
+    'ActualPhysicalReads', 'ActualReadAheads', 'ActualRows', 'ActualRowsRead', 'ActualExecutions',
+    'ActualEndOfScans', 'ActualRebinds', 'ActualRewinds'
+$workerProperties = 'Thread', 'BrickId', 'ExecutionMode', 'CpuTimeMs', 'ElapsedTimeMs', 'ActualLogicalReads',
+    'ActualPhysicalReads', 'ActualReadAheads', 'ActualRows', 'ActualRowsRead', 'ActualExecutions',
+    'ActualEndOfScans', 'ActualRebinds', 'ActualRewinds'
+
+function Convert-CostRecord([string]$record) {
+    $fields = $record.Split('|')
+    Record-Key @($fields[0]; foreach ($field in $fields[1..2]) {
+        if ($field -ne '<missing>') { [double]::Parse($field, [Globalization.CultureInfo]::InvariantCulture).ToString('R', [Globalization.CultureInfo]::InvariantCulture) }
+        else { $null }
+    })
+}
 $memoryFields = 'SerialRequiredMemory', 'SerialDesiredMemory', 'RequiredMemory', 'DesiredMemory', 'RequestedMemory',
     'GrantedMemory', 'MaxUsedMemory', 'GrantWaitTime', 'MaxQueryMemory', 'LastRequestedMemory'
 $lookupFields = 'ActualExecutions', 'ActualRows', 'ActualRowsRead', 'ActualLogicalReads', 'ActualPhysicalReads', 'ActualReadAheads'
@@ -64,6 +82,41 @@ foreach ($path in $paths) {
     try { $read = $parser.Invoke($null, @($stream, [Threading.CancellationToken]::None)) }
     finally { $stream.Dispose() }
     $items = @($read.Statements | ForEach-Object Diagnostics)
+
+    # Public captures supply the recorded fields. Synthetic frontend cases define independent expected ranks.
+    $xmlPlans = @($xml.SelectNodes('//p:QueryPlan', $ns))
+    $readPlans = @($read.Statements | ForEach-Object QueryPlans)
+    Compare-Records @($xmlPlans | ForEach-Object {
+        $profile = $_.GetAttribute('ExclusiveProfileTimeActive')
+        if ($profile -in '1','true') { $profile = 'True' }
+        elseif ($profile -in '0','false') { $profile = 'False' }
+        $timing = $_.SelectSingleNode('p:QueryTimeStats', $ns)
+        Record-Key @($profile, $_.GetAttribute('DegreeOfParallelism'),
+            $(if ($timing) { $timing.GetAttribute('CpuTime') }), $(if ($timing) { $timing.GetAttribute('ElapsedTime') }))
+    }) @($readPlans | ForEach-Object {
+        Record-Key @($_.ExclusiveProfileTimeActive, $_.DegreeOfParallelism, $_.TimeStats.CpuTimeMs, $_.TimeStats.ElapsedTimeMs)
+    }) $name 'QueryPlan time fields'
+
+    $xmlOps = @($xml.SelectNodes('//p:QueryPlan//p:RelOp', $ns))
+    $readOps = @($read.Statements | ForEach-Object Operators)
+    Compare-Records @($xmlOps | ForEach-Object {
+        Record-Key @($_.GetAttribute('NodeId'), $_.GetAttribute('EstimateCPU'), $_.GetAttribute('EstimateIO')) # XSD double lexical forms normalized below
+    } | ForEach-Object { Convert-CostRecord $_ }) @($readOps | ForEach-Object {
+        Record-Key @($_.NodeId, $(if ($null -ne $_.EstimateCpu) { $_.EstimateCpu.ToString('R', [Globalization.CultureInfo]::InvariantCulture) }),
+            $(if ($null -ne $_.EstimateIo) { $_.EstimateIo.ToString('R', [Globalization.CultureInfo]::InvariantCulture) }))
+    } | ForEach-Object { Convert-CostRecord $_ }) $name 'estimated operator costs'
+
+    $xmlWorkers = @($xml.SelectNodes('//p:RelOp/p:RunTimeInformation/p:RunTimeCountersPerThread', $ns))
+    $actualWorkers = @($readOps | ForEach-Object WorkerCounters)
+    Compare-Records @($xmlWorkers | ForEach-Object {
+        $worker = $_
+        Record-Key @($worker.ParentNode.ParentNode.GetAttribute('NodeId'); $workerNames | ForEach-Object { $worker.GetAttribute($_) })
+    }) @($readOps | ForEach-Object {
+        $op = $_
+        foreach ($worker in $op.WorkerCounters) { Record-Key @($op.NodeId; $workerProperties | ForEach-Object { $worker.$_ }) }
+    }) $name 'privacy-safe runtime fields'
+    Write-Host "Bottleneck fields verified: $name ($($xmlPlans.Count) plans, $($xmlOps.Count) operators, $($actualWorkers.Count) workers)"
+
 
     $grants = @($xml.SelectNodes('//p:QueryPlan/p:MemoryGrantInfo', $ns))
     $expected = @($grants | ForEach-Object { $node = $_; Record-Key @($memoryFields | ForEach-Object { $node.GetAttribute($_) }) })

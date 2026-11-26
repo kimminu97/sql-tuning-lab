@@ -1,5 +1,6 @@
 
 import type { PlanResult } from '../api/executionPlanApi';
+import { bottleneckPolicyVersion, bottleneckScopes, metrics, reviewGroups, type Metric, type ReviewGroup } from '../bottleneckAnalysis';
 import type { AnalysisResult } from '../types/analysis';
 import { structuralTypes } from '../components/planComparisonMetrics';
 import { recordedPlanRules, summarizePlanDiagnostics } from '../planDiagnostics';
@@ -41,9 +42,37 @@ export type AnalysisSnapshot = {
     statements: number; operators: NamedCount[]; warnings: NamedCount[]; missingIndexCount: number;
     runtime: typeof runtimeStates[number]; timeRecordCount: number;
     diagnostics?: { rules: NamedCount[]; warnings: string[]; holds: NamedCount[] };
+    bottlenecks?: BottleneckSnapshot;
   } | null;
   comparison: ComparisonSnapshot | null;
 };
+
+type BottleneckSnapshot = {
+  policy: typeof bottleneckPolicyVersion;
+  candidates: number;
+  groups: Record<ReviewGroup, number>;
+  coverage: Record<Metric, { comparable: number; held: number }>;
+};
+export const bottleneckGroups = Object.keys(reviewGroups) as ReviewGroup[];
+
+export function withBottleneckSnapshot(snapshot: AnalysisSnapshot, plan: PlanResult): AnalysisSnapshot {
+  if (!snapshot.plan || !plan.statements.some(statement => statement.queryPlans?.length)) return snapshot;
+  const groups = { warning: 0, runtime: 0, structure: 0, held: 0 };
+  const coverage = Object.fromEntries(metrics.map(metric => [metric, { comparable: 0, held: 0 }])) as BottleneckSnapshot['coverage'];
+  let candidates = 0;
+  for (const statement of plan.statements) {
+    for (const analysis of bottleneckScopes(statement)) {
+      candidates += analysis.candidates.length;
+      for (const candidate of analysis.candidates) groups[candidate.group]++;
+      for (const metric of metrics) {
+        const comparable = analysis.rankings[metric].rows.length;
+        coverage[metric].comparable += comparable;
+        coverage[metric].held += analysis.operators - comparable;
+      }
+    }
+  }
+  return { ...snapshot, plan: { ...snapshot.plan, bottlenecks: { policy: bottleneckPolicyVersion, candidates, groups, coverage } } };
+}
 
 export function countNames(names: string[]) {
   const counts = new Map<string, number>();

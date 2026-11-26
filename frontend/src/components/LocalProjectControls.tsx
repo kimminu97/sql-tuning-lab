@@ -5,8 +5,9 @@ import { makeProject, newProjectIdentity, projectBlob, projectFileName, projectT
   type LocalProject, type ProjectDraft, type ProjectIdentity } from '../project/localProject';
 import { downloadBlob } from '../downloadBlob';
 
-export function LocalProjectControls({ project, draft, authoredAt, snapshot, hasSessionWork, invalid, onOpen }: {
+export function LocalProjectControls({ project, draft, authoredAt, snapshot, enrichSnapshot, hasSessionWork, invalid, onOpen }: {
   project: LocalProject | null; draft: ProjectDraft; authoredAt: string; snapshot: AnalysisSnapshot | null;
+  enrichSnapshot?: (snapshot: AnalysisSnapshot) => AnalysisSnapshot;
   hasSessionWork: boolean; invalid: boolean; onOpen: (project: LocalProject) => void;
 }) {
   const [includeSnapshot, setIncludeSnapshot] = useState(project === null || project.content.snapshot !== null);
@@ -56,7 +57,8 @@ export function LocalProjectControls({ project, draft, authoredAt, snapshot, has
     try {
       const id = identity.current ?? newProjectIdentity(authoredAt);
       const now = new Date(Math.max(Date.now(), Date.parse(id.createdAt))).toISOString();
-      const result = makeProject(draft, id, selectedSnapshot, now);
+      const summary = selectedSnapshot && enrichSnapshot ? enrichSnapshot(selectedSnapshot) : selectedSnapshot;
+      const result = makeProject(draft, id, summary, now);
       downloadBlob(projectBlob(result), projectFileName(result.projectTitle));
       identity.current = id;
       setLastDownload(now);

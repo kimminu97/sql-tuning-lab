@@ -3,17 +3,22 @@ import { analyzePlan, type PlanDiagnostic, type PlanResult, type PlanStatement }
 import { ExecutionPlanGraph, maxGraphNodes } from './ExecutionPlanGraph';
 import { ExecutionPlanTree, OperatorDetails, missing, operatorName, showsCardinalityReview } from './ExecutionPlanTree';
 import { PlanDiagnosticsPanel } from './PlanDiagnosticsPanel';
+import { BottleneckPanel, type PlanDiagnosticLink } from './BottleneckPanel';
 import type { PlanUpload, ReviewedOperator } from '../useSqlPlanLinks';
 
 const runtimeLabels = { present: '런타임 카운터 포함', absent: '런타임 정보 없음', unknown: '계획 구분 불가' };
 const pageSize = 50;
 type ViewMode = 'list' | 'tree' | 'graph';
 type PlanNavigation = { planStatementKey: string };
+type PlanTarget = { planKey?: string | null; operatorKey?: string | null };
+type LinkedDiagnostics = ReadonlyMap<string, PlanDiagnosticLink>;
 type ReviewProps = { reviewed?: ReviewedOperator; onReview?: (review: ReviewedOperator) => void };
 
-function StatementDetails({ statement, mode, setMode, reviewed, onReview, target }: {
+function StatementDetails({ statement, mode, setMode, reviewed, onReview, target, linkedSql, navigate }: {
   statement: PlanStatement; mode: ViewMode; setMode: (mode: ViewMode) => void;
-  target: PlanDiagnostic | null;
+  target: PlanTarget | null;
+  linkedSql?: PlanDiagnosticLink;
+  navigate: (operatorKey?: string, planKey?: string) => void;
 } & ReviewProps) {
   const [selectedPlan, setSelectedPlan] = useState(0);
   const [page, setPage] = useState(0);
@@ -23,10 +28,10 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview, target
   const operatorsByKey = useMemo(() => new Map(
     statement.operators.flatMap(op => op.operatorKey ? [[op.operatorKey, op] as const] : []),
   ), [statement.operators]);
-  const operators = plan ? plan.operatorKeys.flatMap(key => {
+  const operators = useMemo(() => plan ? plan.operatorKeys.flatMap(key => {
     const op = operatorsByKey.get(key);
     return op ? [op] : [];
-  }) : statement.operators;
+  }) : statement.operators, [plan, operatorsByKey, statement.operators]);
   const hasTree = !!plan?.rootOperatorKeys.length;
   const showGraph = mode === 'graph' && !!plan;
   const showTree = mode === 'tree' && hasTree;
@@ -76,6 +81,8 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview, target
           ))}
         </select></label>
       )}
+      {(plan || statement.diagnostics?.length) ? <BottleneckPanel statement={statement} plan={plan}
+        linkedSql={linkedSql} navigate={navigate} /> : null}
       <h3 ref={heading} tabIndex={-1}>연산자 ({operators.length})</h3>
       {plan && <div className="plan-view-modes" role="group" aria-label="연산자 보기">
         <button type="button" aria-pressed={showList} onClick={() => setMode('list')}>목록 보기</button>
@@ -129,10 +136,12 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview, target
   );
 }
 
-function PlanSummary({ result, navigation, reviewed, onReview }: { result: PlanResult; navigation?: PlanNavigation | null } & ReviewProps) {
+function PlanSummary({ result, navigation, reviewed, onReview, linkedDiagnostics }: {
+  result: PlanResult; navigation?: PlanNavigation | null; linkedDiagnostics?: LinkedDiagnostics;
+} & ReviewProps) {
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<ViewMode>('list');
-  const [target, setTarget] = useState<PlanDiagnostic | null>(null);
+  const [target, setTarget] = useState<PlanTarget | null>(null);
   const statementPicker = useRef<HTMLSelectElement>(null);
   const statement = result.statements[selected];
   const info = result.planInformation;
@@ -150,8 +159,11 @@ function PlanSummary({ result, navigation, reviewed, onReview }: { result: PlanR
     if (index < 0) return;
     setSelected(index);
     const navigateQuery = diagnostic.planKey && (diagnostic.operatorKey || diagnostic.evidenceScope === 'query-plan');
-    setTarget(navigateQuery ? { ...diagnostic } : null);
-    if (!navigateQuery) {
+    openTarget(diagnostic.operatorKey, navigateQuery ? diagnostic.planKey : undefined);
+  }
+  function openTarget(operatorKey?: string | null, planKey?: string | null) {
+    setTarget(planKey ? { planKey, operatorKey } : null);
+    if (!planKey) {
       setMode('list');
       statementPicker.current?.focus();
     }
@@ -173,7 +185,7 @@ function PlanSummary({ result, navigation, reviewed, onReview }: { result: PlanR
           </option>)}
         </select></label>
         <StatementDetails key={statement.id} statement={statement} mode={mode} setMode={setMode} target={target}
-          reviewed={reviewed}
+          reviewed={reviewed} linkedSql={linkedDiagnostics?.get(statement.statementKey ?? '')} navigate={openTarget}
           onReview={navigation && statement.statementKey === navigation.planStatementKey ? onReview : undefined} />
       </>}
       <h3>해석 범위</h3>
@@ -182,8 +194,8 @@ function PlanSummary({ result, navigation, reviewed, onReview }: { result: PlanR
   );
 }
 
-export function ExecutionPlanPanel({ onUpload, navigation, reviewed, onReview }: {
-  onUpload?: (value: PlanUpload | null) => void; navigation?: PlanNavigation | null;
+export function ExecutionPlanPanel({ onUpload, navigation, reviewed, onReview, linkedDiagnostics }: {
+  onUpload?: (value: PlanUpload | null) => void; navigation?: PlanNavigation | null; linkedDiagnostics?: LinkedDiagnostics;
 } & ReviewProps) {
   const [result, setResult] = useState<PlanResult | null>(null);
   const [error, setError] = useState('');
@@ -226,7 +238,8 @@ export function ExecutionPlanPanel({ onUpload, navigation, reviewed, onReview }:
         }} />
         <p role="status">{status}</p>
         {error && <p role="alert" className="error">{error}</p>}
-        {result && <PlanSummary result={result} navigation={navigation} reviewed={reviewed} onReview={onReview} />}
+        {result && <PlanSummary result={result} navigation={navigation} reviewed={reviewed} onReview={onReview}
+          linkedDiagnostics={linkedDiagnostics} />}
       </div>
     </section>
   );
