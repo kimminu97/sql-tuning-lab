@@ -6,6 +6,7 @@ import { buildReport, type ReportSources } from '../report/reportDocument';
 import { evaluateMeasurements } from '../report/measurements';
 import { summarizeRuns } from '../statistics/ssmsMeasurements';
 import { parseStatistics } from '../statistics/ssmsParser';
+import type { ProcedureStructure } from '../types/structure';
 import type { AnalysisResult } from '../types/analysis';
 import type { PlanResult } from '../api/executionPlanApi';
 import { captureSnapshot } from './analysisSnapshot';
@@ -26,6 +27,64 @@ const draft: ProjectDraft = {
 const archive = { capturedAt: createdAt, applicationVersion: '0.1.0',
   sql: { diagnostics: [{ name: 'SQL002', count: 12 }] }, plan: null, comparison: null };
 const project = () => makeProject(draft, identity, archive, updatedAt);
+
+const structureMarker = 'PROCEDURE_PRIVATE_SYNTHETIC';
+const structureRange = { startLine: 1, startColumn: 1, endLine: 1, endColumn: 7, sourceStart: 0, sourceLength: 6 };
+const procedureStructure: ProcedureStructure = {
+  scopes: [{ key: 'script', kind: 'script', parentKey: null, name: null, range: structureRange },
+    { key: 'batch-1', kind: 'batch', parentKey: 'script', name: null, range: structureRange },
+    { key: 'proc-' + structureMarker, kind: 'procedure', parentKey: 'batch-1', name: structureMarker, range: structureRange }],
+  statements: [{ key: structureMarker, batchKey: 'batch-1', procedureKey: 'proc-' + structureMarker, parentStatementKey: null,
+    linkStatementKey: structureMarker, kind: 'SelectStatement', role: 'data', range: structureRange, depth: 1, lexicalOrder: 1,
+    context: [], condition: null, findingIndexes: [], flags: [], callKind: null, possibleResult: true }],
+  objects: [{ key: 'obj-' + structureMarker, kind: 'local-temp', scopeKey: 'proc-' + structureMarker, name: '#' + structureMarker,
+    flags: [], columns: [{ name: structureMarker, type: null }], constraints: 0, declaredIndexes: 0, cursorOptions: null }],
+  references: [
+    { statementKey: structureMarker, queryKey: null, objectKey: 'obj-' + structureMarker, role: 'read', range: structureRange, alias: structureMarker },
+    { statementKey: structureMarker, queryKey: null, objectKey: 'obj-' + structureMarker, role: 'read', range: structureRange, alias: null },
+  ],
+  queries: [], edges: [],
+  reviews: [{ kind: 'same-statement-read', scopeKey: 'proc-' + structureMarker, objectKey: 'obj-' + structureMarker,
+    statementKeys: [structureMarker], evidenceCount: 2, isPerformanceMeasured: false }],
+};
+const analyzedStructure: AnalysisResult = {
+  parseSucceeded: true, findings: [], parseErrors: [], disclaimer: '', structure: procedureStructure,
+};
+
+test.each([1, 2])('saves only catalogued structure counts in V%i reports and snapshots', version => {
+  const snapshot = captureSnapshot(analyzedStructure, null, null, '0.1.0', createdAt)!;
+  const parsed = parseStatistics('SQL Server Execution Times:\nCPU time = 2 ms, elapsed time = 3 ms.');
+  const selected = { ...draft, ssms: { source: 'ssms-selected' as const, targetConfirmed: false,
+    conditions: emptyMeasurements.conditions, sides: summarizeRuns({ before: [{ id: 1, parsed,
+      timeLine: parsed.times[0].start, ioLines: new Set<number>(), confirmed: true, excluded: false }], after: [] }) } };
+  const saved = makeProject(version === 2 ? selected : draft, identity, snapshot, updatedAt);
+  expect(saved.schemaVersion).toBe(version);
+  const json = JSON.stringify(saved);
+  expect(json).not.toContain(structureMarker);
+  const history = validateProject(parseProjectJson(json)).content.snapshot!;
+  expect(history.sql?.structure).toMatchObject({ readPositions: 2, procedures: 1, statementCount: 1,
+    objects: { 'local-temp': 1 }, reviews: { 'same-statement-read': 1 } });
+  const source: ReportSources = { analysis: analyzedStructure, plan: null, comparison: null,
+    sqlPlanLinks: new Map([[structureMarker, 'manual']]), archive: { snapshot: history, needsSources: true } };
+  const document = buildReport({ ...draft, authoredAt: createdAt }, source, draft.measurements, evaluateMeasurements(draft.measurements), 'unlinked');
+  for (const output of [toHtml(document), toMarkdown(document)]) {
+    expect(output).toContain('이전 스냅샷 · 프로시저 구조 요약');
+    expect(output).toContain('사용자 확인 1개');
+    expect(output).not.toContain(structureMarker);
+  }
+});
+
+test('rejects saved raw structure fields and unknown summary codes', () => {
+  const snapshot = captureSnapshot(analyzedStructure, null, null, '0.1.0', createdAt)!;
+  const summary = snapshot.sql!.structure!;
+  const saved = makeProject(draft, identity, snapshot, updatedAt);
+  for (const structure of [{ ...summary, references: procedureStructure.references },
+    { ...summary, statements: { [structureMarker]: 1 } }, { ...summary, reviewCount: -1 }]) {
+    expect(() => validateProject({ ...saved, content: { ...saved.content,
+      snapshot: { ...snapshot, sql: { ...snapshot.sql, structure } },
+    } })).toThrow();
+  }
+});
 
 test.each([1, 2])('keeps conversion counts and redacts SQL in V%i projects and both report formats', version => {
   const marker = 'SYNTHETIC_CONVERSION_SOURCE';

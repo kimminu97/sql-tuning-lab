@@ -7,14 +7,17 @@ import { AnalysisPanel, type AnalysisState } from './components/AnalysisPanel';
 import { SqlEditor, type SqlEditorHandle } from './components/SqlEditor';
 import { describeLink, linkLabels, planStatementLabel, SqlPlanLinkPanel, sqlStatementLabel } from './components/SqlPlanLinkPanel';
 import { useSqlPlanLinks, type PlanUpload } from './useSqlPlanLinks';
-import type { AnalysisResult, Finding } from './types/analysis';
+import type { AnalysisResult, Finding, SqlRange } from './types/analysis';
+import { ProcedureStructurePanel } from './components/ProcedureStructurePanel';
 import { TuningReportPanel } from './components/TuningReportPanel';
-import { searchRuleIds, type ComparisonReport, type SqlPlanLinkKind } from './report/reportSources';
+import { type ComparisonReport, type SqlPlanLinkKind } from './report/reportSources';
 import type { LocalProject } from './project/localProject';
 import type { PlanEvidence, SideMap } from './statistics/planStatistics';
 
 const initialSql = 'SELECT *\nFROM dbo.Orders;';
-type OpenLink = { analysis: AnalysisResult; upload: PlanUpload; sqlStatementKey: string; planStatementKey: string };
+type PlanDestination = 'plan' | 'bottleneck' | 'index';
+type OpenLink = { analysis: AnalysisResult; upload: PlanUpload; sqlStatementKey: string; planStatementKey: string;
+  destination: PlanDestination };
 
 export default function App() {
   const [session, setSession] = useState<{ generation: number; project: LocalProject | null }>({ generation: 0, project: null });
@@ -30,6 +33,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const [state, setState] = useState<AnalysisState>({ kind: 'idle' });
   const [upload, setUpload] = useState<PlanUpload | null>(null);
   const [openLink, setOpenLink] = useState<OpenLink | null>(null);
+  const [structureRequest, setStructureRequest] = useState<{ key: string; analysis: AnalysisResult }>();
   const [comparisonReport, setComparisonReport] = useState<ComparisonReport | null>(null);
   const [planEvidence, setPlanEvidence] = useState<SideMap<PlanEvidence | null>>({ before: null, after: null });
   const [planInputs, changePlanInput] = useState(0);
@@ -37,13 +41,19 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const editor = useRef<SqlEditorHandle>(null);
   const revision = useRef(0);
   const analysis = state.kind === 'result' && state.result.parseSucceeded ? state.result : null;
+  const structureOwners = useMemo(() => {
+    const result = new Map<Finding, string>();
+    if (analysis?.structure) for (const statement of analysis.structure.statements)
+      for (const id of statement.findingIndexes) if (analysis.findings[id]) result.set(analysis.findings[id], statement.key);
+    return result;
+  }, [analysis]);
   const reportScope = useMemo(() => ({}),
     [sql, state.kind, analysis, upload, planInputs, comparisonReport?.scope]);
   const sqlScope = useMemo(() => ({}), [sql]);
   const links = useSqlPlanLinks(sql, analysis, upload);
   const session = links.current;
   const reportSqlPlanLinks = useMemo(() => {
-    if (!session?.analysis.findings.some(finding => searchRuleIds.has(finding.ruleId))) return undefined;
+    if (!session) return undefined;
     const connected = new Map<string, SqlPlanLinkKind>();
     for (const [key, match] of session.automatic)
       if (match.status === 'automatic' && match.planStatementKey) connected.set(key, 'automatic');
@@ -79,6 +89,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     setSql(value);
     setState({ kind: 'idle' });
     setOpenLink(null);
+    setStructureRequest(undefined);
   }, []);
 
   const changeUpload = useCallback((value: PlanUpload | null) => {
@@ -87,7 +98,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     if (value === null) changePlanInput(previous => previous + 1);
   }, []);
   const changeComparisonInput = useCallback(() => changePlanInput(previous => previous + 1), []);
-  const selectFinding = useCallback((finding: Finding) => editor.current?.highlight(finding), []);
+  const selectFinding = useCallback((range: SqlRange) => editor.current?.highlight(range), []);
   const clearFinding = useCallback(() => editor.current?.clearHighlight(), []);
 
   async function analyze() {
@@ -96,6 +107,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     activeRequest.current = controller;
     clearFinding();
     setOpenLink(null);
+    setStructureRequest(undefined);
     setState({ kind: 'loading' });
     try {
       const result = await analyzeSql(sql, controller.signal);
@@ -110,23 +122,38 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     }
   }
 
-  const openPlan = useCallback((sqlStatementKey: string) => {
+  const openPlan = useCallback((sqlStatementKey: string, destination: PlanDestination = 'plan') => {
     const target = links.linkFor(sqlStatementKey).planStatementKey;
     if (!session || !target) return;
-    setOpenLink({ analysis: session.analysis, upload: session.upload, sqlStatementKey, planStatementKey: target });
+    setOpenLink({ analysis: session.analysis, upload: session.upload, sqlStatementKey, planStatementKey: target, destination });
     document.getElementById('plan-heading')?.focus();
   }, [links.linkFor, session]);
 
+  const matchingPlan = useCallback((key: string) => {
+    if (!session) return undefined;
+    const link = links.linkFor(key);
+    if (link.status !== 'manual' && link.status !== 'automatic') return undefined;
+    const plan = session.upload.result.statements.find(item => item.statementKey === link.planStatementKey);
+    return plan ? { kind: link.status, plan } : undefined;
+  }, [links.linkFor, session]);
+
   const renderLink = useCallback((finding: Finding) => {
-    if (!session) return null;
+    const owner = structureOwners.get(finding);
+    const structureButton = owner && analysis ? <button type="button" onClick={() => {
+      setStructureRequest({ key: owner, analysis });
+      selectFinding(finding);
+    }}>구조에서 문장 열기</button> : null;
+    if (!session) return structureButton;
     const statement = session.analysis.statements?.find(item => item.statementKey === finding.statementKey);
-    if (!statement) return <p className="finding-plan-link">연결 불확실 · 진단을 독립 SQL 문장 범위에 배정할 수 없습니다.</p>;
+    if (!statement) return <div className="finding-plan-link">{structureButton}
+      <p>연결 불확실 · 진단을 독립 SQL 문장 범위에 배정할 수 없습니다.</p></div>;
     const link = links.linkFor(statement.statementKey);
     const plan = session.upload.result.statements.find(item => item.statementKey === link.planStatementKey);
     const review = session.reviewed.get(statement.statementKey);
     const operator = review && plan?.operators.find(item => item.operatorKey === review.operatorKey && item.planKey === review.planKey);
     return (
       <div className="finding-plan-link">
+        {structureButton}
         <p>SQL 문장 · {sqlStatementLabel(statement)}</p>
         <p><strong>{linkLabels[link.status]}</strong> · {describeLink(link)}</p>
         {plan && <p>실행계획 문장 · {planStatementLabel(plan)}</p>}
@@ -134,7 +161,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
         {plan && <button type="button" onClick={() => openPlan(statement.statementKey)}>관련 실행계획 열기</button>}
       </div>
     );
-  }, [links.linkFor, openPlan, session]);
+  }, [analysis, links.linkFor, openPlan, selectFinding, session, structureOwners]);
 
   return (
     <main className="mx-auto max-w-[1440px] px-5 py-8 md:px-10 md:py-12">
@@ -154,8 +181,12 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
           <SqlEditor initialSql={startingSql} onChange={changeSql} editorRef={editor} />
         </section>
         <AnalysisPanel state={state} onSelect={selectFinding} onClear={clearFinding}
-          renderLink={session ? renderLink : undefined} />
+          renderLink={session || analysis?.structure ? renderLink : undefined} />
       </div>
+      {analysis?.structure && state.kind === 'result' &&
+        <ProcedureStructurePanel key={state.revision} model={analysis.structure} findings={analysis.findings}
+          requested={structureRequest?.analysis === analysis ? structureRequest : undefined}
+          onLocate={selectFinding} matchingPlan={matchingPlan} openPlan={openPlan} />}
       {session && <SqlPlanLinkPanel statements={session.analysis.statements!} plans={session.upload.result.statements}
         linkFor={links.linkFor} setManual={(key, target) => {
           links.setManual(key, target);

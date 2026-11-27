@@ -6,7 +6,7 @@ import { accessRuntime, analyzeIndexes, indexGuide, indexHoldLabels, indexRoles,
 import type { PlanDiagnosticLink } from './BottleneckPanel';
 
 export type IndexNavigation = { statementId: number; planKey?: string; operatorKey?: string };
-type Props = { result: PlanResult; requested?: { key: string }; navigate: (target: IndexNavigation) => void;
+type Props = { result: PlanResult; requested?: { key?: string; statementId?: number }; navigate: (target: IndexNavigation) => void;
   linkedDiagnostics?: ReadonlyMap<string, PlanDiagnosticLink> };
 const pageSize = 20;
 const roleLabels = { EQUALITY: 'Equality · 등호 Key', INEQUALITY: 'Inequality · 범위 Key', INCLUDE: 'Include · 비키 컬럼' };
@@ -164,11 +164,11 @@ function AccessDetails({ entry, navigate }: { entry: IndexAccess; navigate: Prop
   </>;
 }
 
-function AccessList({ model, requested, navigate }: { model: IndexAnalysis; requested?: { key: string }; navigate: Props['navigate'] }) {
+function AccessList({ model, requested, navigate }: { model: IndexAnalysis; requested?: { key?: string }; navigate: Props['navigate'] }) {
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState<string>();
   useLayoutEffect(() => {
-    if (!requested) return;
+    if (!requested?.key) return;
     const index = model.access.findIndex(row => row.op.operatorKey === requested.key);
     if (index >= 0) {
       setOpen(requested.key);
@@ -189,7 +189,10 @@ function AccessList({ model, requested, navigate }: { model: IndexAnalysis; requ
 }
 
 function IndexReview({ result, requested, navigate, linkedDiagnostics }: Props) {
-  const model = analyzeIndexes(result.statements, result.planInformation.build);
+  const [scope, setScope] = useState(requested?.statementId);
+  const statements = useMemo(() => scope === undefined ? result.statements : result.statements.filter(row => row.id === scope),
+    [result, scope]);
+  const model = analyzeIndexes(statements, result.planInformation.build);
   const heading = useRef<HTMLHeadingElement>(null);
   const [view, setView] = useState<'proposals' | 'access' | 'relationships'>('proposals');
   const [table, setTable] = useState('');
@@ -199,8 +202,10 @@ function IndexReview({ result, requested, navigate, linkedDiagnostics }: Props) 
   const [opened, setOpened] = useState<string>();
   const [relationPage, setRelationPage] = useState(0);
   useLayoutEffect(() => {
+    setScope(requested?.statementId);
     if (requested) {
-      setView('access');
+      setView(requested.key ? 'access' : 'proposals');
+      setPage(0); setTable(''); setOpened(undefined);
       heading.current?.focus();
     }
   }, [requested]);
@@ -215,6 +220,9 @@ function IndexReview({ result, requested, navigate, linkedDiagnostics }: Props) 
   function resetPage() { setPage(0); setOpened(undefined); }
   return <section aria-label="인덱스 후보 검토">
     <h3 ref={heading} tabIndex={-1}>인덱스 후보 검토</h3>
+    {scope !== undefined && <p>연결된 계획 문장 {scope}의 근거만 표시합니다. <button type="button" onClick={() => {
+      setScope(undefined); setTable(''); resetPage();
+    }}>모든 계획 문장 보기</button></p>}
     <p>원본 제안 {model.proposals.length}개 · XML 그룹 {model.groups}개 · 확인된 대상 {model.targets.size}개
       {' · '}동일 구성 그룹 {repeatedCompositions(model)}개 · 유사 관계 {model.relationshipTotal}개</p>
     <p>검토용 SQL 생성 가능 {model.eligible}개 · 생성 보류 {model.proposals.length - model.eligible}개 ·

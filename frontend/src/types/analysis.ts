@@ -1,3 +1,5 @@
+import type { ProcedureStructure } from './structure';
+
 export interface SqlRange {
   startLine: number;
   startColumn: number;
@@ -44,4 +46,5 @@ export interface AnalysisResult {
   parseErrors: { message: string; line: number; column: number }[];
   disclaimer: string;
   statements?: SqlStatementSpan[];
+  structure?: ProcedureStructure;
 }

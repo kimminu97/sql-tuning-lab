@@ -1,0 +1,277 @@
+[
+  {
+    "caseId": "G01-utf16",
+    "sql": "-- 🧪\r\nSELECT N'😀'; SELECT * FROM [dbo].[T];",
+    "batches": 1,
+    "procedures": 0,
+    "statements": [
+      "SelectStatement",
+      "SelectStatement"
+    ],
+    "parents": [
+      0,
+      0
+    ],
+    "positions": [
+      [
+        2,
+        1
+      ],
+      [
+        2,
+        15
+      ]
+    ],
+    "refs": [
+      "2:[dbo].[T]:read"
+    ],
+    "edges": [
+      "2:[dbo].[T]>2:read",
+      "1:1>result:possible-result",
+      "2:2>result:possible-result"
+    ],
+    "reviews": [],
+    "holds": [
+      "[dbo].[T]:binding-unconfirmed"
+    ]
+  },
+  {
+    "caseId": "G02-dml-roles",
+    "sql": "INSERT dbo.Target SELECT x.Id FROM dbo.Input AS x;\nUPDATE t SET Id = i.Id FROM dbo.Target AS t JOIN dbo.Input AS i ON t.Id = i.Id;\nDELETE t OUTPUT deleted.Id INTO dbo.Audit FROM dbo.Target AS t WHERE t.Id = 1;",
+    "batches": 1,
+    "procedures": 0,
+    "statements": [
+      "InsertStatement",
+      "UpdateStatement",
+      "DeleteStatement"
+    ],
+    "parents": [
+      0,
+      0,
+      0
+    ],
+    "positions": [
+      [
+        1,
+        1
+      ],
+      [
+        2,
+        1
+      ],
+      [
+        3,
+        1
+      ]
+    ],
+    "refs": [
+      "1:[dbo].[Target]:insert",
+      "1:[dbo].[Input]:read",
+      "2:[dbo].[Target]:update",
+      "2:[dbo].[Target]:read",
+      "2:[dbo].[Input]:read",
+      "3:[dbo].[Target]:delete",
+      "3:[dbo].[Audit]:output",
+      "3:[dbo].[Target]:read"
+    ],
+    "edges": [
+      "1:1>[dbo].[Target]:write",
+      "1:[dbo].[Input]>1:read",
+      "2:2>[dbo].[Target]:write",
+      "2:[dbo].[Target]>2:read",
+      "2:[dbo].[Input]>2:read",
+      "3:3>[dbo].[Target]:write",
+      "3:3>[dbo].[Audit]:write",
+      "3:[dbo].[Target]>3:read"
+    ],
+    "reviews": [
+      "repeated-read:[dbo].[Input]:2",
+      "repeated-read:[dbo].[Target]:2"
+    ],
+    "holds": [
+      "[dbo].[Target]:binding-unconfirmed",
+      "[dbo].[Input]:binding-unconfirmed",
+      "[dbo].[Audit]:binding-unconfirmed"
+    ]
+  },
+  {
+    "caseId": "G03-procedure-branches",
+    "sql": "CREATE OR ALTER PROCEDURE dbo.Sample AS\nBEGIN\n IF 1=1\n  SELECT Id INTO #w FROM dbo.Input;\n ELSE\n  SELECT Id FROM #w;\nEND;\nGO\nSELECT Id FROM #w;",
+    "batches": 2,
+    "procedures": 1,
+    "statements": [
+      "CreateOrAlterProcedureStatement",
+      "BeginEndBlockStatement",
+      "IfStatement",
+      "SelectIntoStatement",
+      "SelectStatement",
+      "SelectStatement"
+    ],
+    "parents": [
+      0,
+      1,
+      2,
+      3,
+      3,
+      0
+    ],
+    "positions": [
+      [
+        1,
+        1
+      ],
+      [
+        2,
+        1
+      ],
+      [
+        3,
+        2
+      ],
+      [
+        4,
+        3
+      ],
+      [
+        6,
+        3
+      ],
+      [
+        9,
+        1
+      ]
+    ],
+    "refs": [
+      "4:#w:create",
+      "4:#w:select-into",
+      "4:[dbo].[Input]:read",
+      "5:#w:read",
+      "6:#w:read"
+    ],
+    "edges": [
+      "4:4>#w:create",
+      "4:4>#w:write",
+      "4:[dbo].[Input]>4:read",
+      "5:#w>5:read",
+      "5:5>result:possible-result",
+      "6:#w>6:read",
+      "6:6>result:possible-result"
+    ],
+    "reviews": [],
+    "holds": [
+      "#w:conditional-definition",
+      "#w:external-possible",
+      "[dbo].[Input]:binding-unconfirmed"
+    ],
+    "contexts": [
+      [],
+      [],
+      [],
+      [
+        "if"
+      ],
+      [
+        "else"
+      ],
+      []
+    ],
+    "scopes": [
+      "local-temp:#w:proc-1",
+      "local-temp:#w:script"
+    ]
+  },
+  {
+    "caseId": "G04-cte-scope",
+    "sql": "WITH c AS (SELECT Id FROM dbo.Input), d AS (SELECT Id FROM c)\nSELECT d.Id FROM d JOIN c ON c.Id = d.Id;\nSELECT Id FROM dbo.c;",
+    "batches": 1,
+    "procedures": 0,
+    "statements": [
+      "SelectStatement",
+      "SelectStatement"
+    ],
+    "parents": [
+      0,
+      0
+    ],
+    "positions": [
+      [
+        1,
+        1
+      ],
+      [
+        3,
+        1
+      ]
+    ],
+    "refs": [
+      "1:c:define-cte",
+      "1:[dbo].[Input]:read",
+      "1:d:define-cte",
+      "1:c:read",
+      "1:d:read",
+      "1:c:read",
+      "2:[dbo].[c]:read"
+    ],
+    "edges": [
+      "1:cte>c:create",
+      "1:[dbo].[Input]>cte:read",
+      "1:cte>d:create",
+      "1:c>cte:cte-read",
+      "1:d>1:cte-read",
+      "1:c>1:cte-read",
+      "1:1>result:possible-result",
+      "2:[dbo].[c]>2:read",
+      "2:2>result:possible-result"
+    ],
+    "reviews": [
+      "cte-repeated:c:2"
+    ],
+    "holds": [
+      "[dbo].[Input]:binding-unconfirmed",
+      "[dbo].[c]:binding-unconfirmed"
+    ],
+    "scopes": [
+      "cte:c:stmt-1",
+      "cte:d:stmt-1"
+    ]
+  },
+  {
+    "caseId": "G05-dynamic-and-unsupported",
+    "sql": "EXEC (N'SELECT * FROM dbo.PROCEDURE_PRIVATE_BODY');\nPRINT N'PROCEDURE_PRIVATE_PRINT';",
+    "batches": 1,
+    "procedures": 0,
+    "statements": [
+      "ExecuteStatement",
+      "PrintStatement"
+    ],
+    "parents": [
+      0,
+      0
+    ],
+    "positions": [
+      [
+        1,
+        1
+      ],
+      [
+        2,
+        1
+      ]
+    ],
+    "refs": [
+      "1:?:call"
+    ],
+    "edges": [
+      "1:1>?:unresolved"
+    ],
+    "reviews": [
+      "dynamic-call:?:1"
+    ],
+    "holds": [
+      "?:dynamic-body"
+    ],
+    "unsupported": [
+      2
+    ]
+  }
+]

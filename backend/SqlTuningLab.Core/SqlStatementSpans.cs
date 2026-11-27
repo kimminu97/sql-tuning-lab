@@ -8,6 +8,8 @@ public record SqlStatementSpan(string StatementKey, int BatchIndex, int Statemen
 internal sealed class SqlStatementSpans(string sql)
 {
     private readonly int[] lineStarts = LineStarts(sql);
+    internal int Length => sql.Length;
+    internal int Offset(int line, int column) => line > 0 && line <= lineStarts.Length ? lineStarts[line - 1] + column - 1 : -1;
 
     public IReadOnlyList<SqlStatementSpan> Read(TSqlFragment fragment)
     {
@@ -71,7 +73,7 @@ internal sealed class SqlStatementSpans(string sql)
         }
     }
 
-    private (int Line, int Column) Position(int offset)
+    internal (int Line, int Column) Position(int offset)
     {
         var line = Array.BinarySearch(lineStarts, offset);
         if (line < 0) line = ~line - 1;

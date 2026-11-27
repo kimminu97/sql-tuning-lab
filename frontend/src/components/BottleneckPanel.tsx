@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { PlanStatement, QueryPlan } from '../api/executionPlanApi';
 import { analyzeBottlenecks, bottleneckLimitation, candidateGuidance, candidateHoldText, holdLabels, metricDefinitions,
   metrics, metricValue, reviewGroups, reviewLimit, timeBasisLabels, type BottleneckAnalysis, type BottleneckCandidate,
@@ -10,16 +10,21 @@ type Props = {
   plan?: QueryPlan;
   linkedSql?: PlanDiagnosticLink;
   openIndex?: (operatorKey: string) => void;
+  requested?: object;
   navigate: (operatorKey?: string, planKey?: string) => void;
 };
 export type PlanDiagnosticLink = { kind: 'automatic' | 'manual'; counts: { rule: string; count: number }[] }[];
 const pageSize = 30;
 const rankingPageSize = 10;
 
-export function BottleneckPanel({ statement, plan, linkedSql, navigate, openIndex }: Props) {
+export function BottleneckPanel({ statement, plan, linkedSql, navigate, openIndex, requested }: Props) {
   const [open, setOpen] = useState(false);
-  return <details className="report-group bottleneck-panel" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>병목 후보 분석</summary>
+  const heading = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (requested) { setOpen(true); heading.current?.focus(); }
+  }, [requested]);
+  return <details open={open} className="report-group bottleneck-panel" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary ref={heading} tabIndex={0}>병목 후보 분석</summary>
     {open && <BottleneckReview key={plan?.planKey ?? 'statement'} statement={statement} plan={plan}
       linkedSql={linkedSql} navigate={navigate} openIndex={openIndex} />}
   </details>;

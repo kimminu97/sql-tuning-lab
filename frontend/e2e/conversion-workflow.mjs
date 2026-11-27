@@ -36,9 +36,13 @@ export async function conversionWorkflow(stack, page, t) {
     '  AND ' + whereCall + ' > 2 AND ' + whereCall + ' < 9;',
   ].join('\n');
   const response = await runSql(page, sql);
-  const serialized = await response.text();
-  assert.doesNotMatch(serialized, privateMarker);
-  const responseData = JSON.parse(serialized);
+  const responseData = await response.json();
+  const { structure, ...legacy } = responseData;
+  assert.doesNotMatch(JSON.stringify(legacy), privateMarker);
+  assert.equal(structure.objects.filter(item => item.name === '[dbo].[E2E_PRIVATE_CONVERSION_TABLE]').length, 1);
+  const withoutLocalObjectName = { ...structure, objects: structure.objects.map(item =>
+    item.name === '[dbo].[E2E_PRIVATE_CONVERSION_TABLE]' ? { ...item, name: null } : item) };
+  assert.doesNotMatch(JSON.stringify(withoutLocalObjectName), privateMarker);
   assert.equal(responseData.parseSucceeded, true);
   const counts = Object.fromEntries(['SQL002', 'SQL007', 'SQL008'].map(id =>
     [id, responseData.findings.filter(f => f.ruleId === id).length]));

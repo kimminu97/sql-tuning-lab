@@ -6,6 +6,7 @@ import { bottleneckGroups, comparisonModes, counterStates, holdReasons, operator
   type AnalysisSnapshot } from './analysisSnapshot';
 import { hasSideValues, hasSsmsValues, maxRuns, runStates, type SsmsSummary } from '../statistics/ssmsMeasurements';
 import { maxCounter, maxMessageBytes, maxRecords } from '../statistics/ssmsParser';
+import { objectLabels, reviewGuide, statementLabels, structureCountKeys } from '../procedureStructure';
 import { cardinalityHoldCodes, planRuleIds, spillKinds, statWarningKinds } from '../planDiagnostics';
 
 export const projectFormat = 'sql-tuning-lab-project';
@@ -172,7 +173,21 @@ function validateSnapshot(value: unknown) {
   utc(snapshot.capturedAt);
   appVersion(snapshot.applicationVersion);
   if (snapshot.sql === null && snapshot.plan === null && snapshot.comparison === null) invalid();
-  if (snapshot.sql !== null) validateCountRows(shape(snapshot.sql, ['diagnostics']).diagnostics, ruleIds, ['count']);
+  if (snapshot.sql !== null) {
+    const hasStructure = Object.hasOwn(object(snapshot.sql), 'structure');
+    const sql = shape(snapshot.sql, hasStructure ? ['diagnostics', 'structure'] : ['diagnostics']);
+    validateCountRows(sql.diagnostics, ruleIds, ['count']);
+    if (hasStructure) {
+      const maps = { statements: statementLabels, objects: objectLabels, reviews: reviewGuide };
+      const summary = shape(sql.structure, [...structureCountKeys, ...Object.keys(maps)]);
+      for (const key of structureCountKeys) countValue(summary[key]);
+      for (const [key, allowed] of Object.entries(maps))
+        for (const [code, count] of Object.entries(object(summary[key]))) {
+          if (!Object.hasOwn(allowed, code)) invalid();
+          countValue(count);
+        }
+    }
+  }
   if (snapshot.plan !== null) {
     const optional = ['diagnostics', 'bottlenecks', 'indexReview'].filter(key => Object.hasOwn(object(snapshot.plan), key));
     const plan = shape(snapshot.plan, ['statements', 'operators', 'warnings', 'missingIndexCount', 'runtime', 'timeRecordCount', ...optional]);

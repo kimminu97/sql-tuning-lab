@@ -44,7 +44,7 @@ static void MapApi(WebApplication app)
         if (!string.Equals(input.Dialect, "tsql", StringComparison.OrdinalIgnoreCase))
             return Results.BadRequest(new { message = "T-SQL 방언만 지원합니다." });
 
-        return Results.Ok(SqlAnalyzer.Analyze(input.Sql));
+        return Results.Ok(SqlAnalyzer.Analyze(input.Sql, input.IncludeStructure));
     });
 
     app.MapPost("/api/execution-plan/analyze", ExecutionPlanEndpoint.Analyze);
@@ -53,5 +53,5 @@ static void MapApi(WebApplication app)
     app.MapPost("/api/sql-plan-links", SqlPlanLinkEndpoint.Match);
 }
 
-public record AnalyzeRequest(string? Sql, string? Dialect);
+public record AnalyzeRequest(string? Sql, string? Dialect, bool IncludeStructure = false);
 public partial class Program;

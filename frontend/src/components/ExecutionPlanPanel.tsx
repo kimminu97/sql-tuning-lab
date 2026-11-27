@@ -11,17 +11,18 @@ import type { PlanUpload, ReviewedOperator } from '../useSqlPlanLinks';
 const runtimeLabels = { present: '런타임 카운터 포함', absent: '런타임 정보 없음', unknown: '계획 구분 불가' };
 const pageSize = 50;
 type ViewMode = 'list' | 'tree' | 'graph';
-type PlanNavigation = { planStatementKey: string };
+type PlanNavigation = { planStatementKey: string; destination?: 'plan' | 'bottleneck' | 'index' };
 type PlanTarget = { planKey?: string | null; operatorKey?: string | null };
 type LinkedDiagnostics = ReadonlyMap<string, PlanDiagnosticLink>;
 type ReviewProps = { reviewed?: ReviewedOperator; onReview?: (review: ReviewedOperator) => void };
 
-function StatementDetails({ statement, mode, setMode, reviewed, onReview, target, linkedSql, navigate, openIndex }: {
+function StatementDetails({ statement, mode, setMode, reviewed, onReview, target, linkedSql, navigate, openIndex, bottleneckRequest }: {
   statement: PlanStatement; mode: ViewMode; setMode: (mode: ViewMode) => void;
   target: PlanTarget | null;
   linkedSql?: PlanDiagnosticLink;
   navigate: (operatorKey?: string, planKey?: string) => void;
   openIndex: (operatorKey: string) => void;
+  bottleneckRequest?: PlanNavigation;
 } & ReviewProps) {
   const [selectedPlan, setSelectedPlan] = useState(0);
   const [page, setPage] = useState(0);
@@ -85,7 +86,7 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview, target
         </select></label>
       )}
       {(plan || statement.diagnostics?.length) ? <BottleneckPanel statement={statement} plan={plan}
-        linkedSql={linkedSql} navigate={navigate} openIndex={openIndex} /> : null}
+        linkedSql={linkedSql} navigate={navigate} openIndex={openIndex} requested={bottleneckRequest} /> : null}
       <h3 ref={heading} tabIndex={-1}>연산자 ({operators.length})</h3>
       {plan && <div className="plan-view-modes" role="group" aria-label="연산자 보기">
         <button type="button" aria-pressed={showList} onClick={() => setMode('list')}>목록 보기</button>
@@ -139,17 +140,22 @@ function PlanSummary({ result, navigation, reviewed, onReview, linkedDiagnostics
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<ViewMode>('list');
   const [target, setTarget] = useState<PlanTarget | null>(null);
-  const [indexRequest, setIndexRequest] = useState<{ key: string }>();
+  const [indexRequest, setIndexRequest] = useState<{ key?: string; statementId?: number }>();
   const statementPicker = useRef<HTMLSelectElement>(null);
   const statement = result.statements[selected];
   const info = result.planInformation;
   useEffect(() => {
-    if (!navigation) return;
+    if (!navigation) {
+      setIndexRequest(previous => previous?.statementId === undefined ? previous : undefined);
+      return;
+    }
     const index = result.statements.findIndex(item => item.statementKey === navigation.planStatementKey);
     if (index >= 0) {
       setSelected(index);
-      setMode('graph');
+      setMode(navigation.destination && navigation.destination !== 'plan' ? 'list' : 'graph');
       setTarget(null);
+      if (navigation.destination === 'index') setIndexRequest({ statementId: result.statements[index].id });
+      else setIndexRequest(previous => previous?.statementId === undefined ? previous : undefined);
     }
   }, [navigation, result]);
   function openDiagnostic(diagnostic: PlanDiagnostic) {
@@ -185,12 +191,14 @@ function PlanSummary({ result, navigation, reviewed, onReview, linkedDiagnostics
         <label>문장 선택 <select ref={statementPicker} value={selected} onChange={event => {
           setSelected(Number(event.target.value));
           setTarget(null);
+          setIndexRequest(previous => previous?.statementId === undefined ? previous : undefined);
         }}>
           {result.statements.map((s, index) => <option key={s.id} value={index}>
             배치 {s.batch} · 문장 {s.id} · {s.statementType ?? s.elementType}
           </option>)}
         </select></label>
         <StatementDetails key={statement.id} statement={statement} mode={mode} setMode={setMode} target={target}
+          bottleneckRequest={navigation?.destination === 'bottleneck' && statement.statementKey === navigation.planStatementKey ? navigation : undefined}
           reviewed={reviewed} openIndex={key => setIndexRequest({ key })} linkedSql={linkedDiagnostics?.get(statement.statementKey ?? '')} navigate={openTarget}
           onReview={navigation && statement.statementKey === navigation.planStatementKey ? onReview : undefined} />
       </>}

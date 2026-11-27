@@ -259,3 +259,22 @@ button:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
 .project-notes { list-style: disc; padding-inline-start: 1.2rem; }
 .project-notes:empty { display: none; }
 .project-history { min-width: 0; }
+
+.procedure-panel { margin-block: 1.25rem; }
+.procedure-panel > details > summary { font-size: 1.125rem; font-weight: 650; cursor: pointer; padding: 1rem 1.25rem; }
+.structure-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .25rem .75rem; margin-block: .85rem; }
+.structure-totals div { display: flex; justify-content: space-between; gap: .5rem; padding: .35rem; }
+.structure-totals dd { font-variant-numeric: tabular-nums; font-weight: 650; }
+.structure-rows { list-style: none; padding: 0; }
+.structure-rows > li { margin-block: .4rem; overflow-wrap: anywhere; }
+.structure-rows > li > button, .structure-workspace select { max-width: 100%; overflow-wrap: anywhere; }
+.structure-rows > li > button + button { margin-inline-start: .5rem; }
+.structure-detail { overflow-wrap: anywhere; border: 1px solid currentColor; border-radius: .5rem; margin-block: .75rem; padding: .75rem; }
+.structure-filters { display: flex; flex-wrap: wrap; gap: .75rem; }
+.structure-graph-scroll { overflow: auto; max-height: 27rem; margin-block: .5rem; }
+.structure-graph-canvas { position: relative; width: 640px; }
+.structure-graph-canvas > svg { position: absolute; inset: 0; fill: none; stroke: currentColor; stroke-width: 1.4px; }
+.structure-graph-node { position: absolute; width: 30%; height: 40px; white-space: nowrap; }
+.structure-graph-node > * { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
+.structure-graph-col-0 { left: 0; }
+.structure-graph-col-1 { right: 0; }

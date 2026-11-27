@@ -4,6 +4,7 @@ import type { BottleneckComparison } from '../bottleneckComparison';
 import { bottleneckBlocks, bottleneckComparisonBlocks } from './bottleneckReport';
 import type { IndexComparison } from '../indexComparison';
 import { reportIndexComparison, reportIndexReview } from './indexReport';
+import { objectLabels, reviewGuide, statementLabels, structureLimitations, summarizeStructure, type StructureSummary } from '../procedureStructure';
 import type { AnalysisResult } from '../types/analysis';
 import { cardinalityHoldLabels, comparePlanDiagnostics, planRuleNames, recordedPlanRules, summarizePlanDiagnostics } from '../planDiagnostics';
 import { advancedComparisonRows, advancedPlanSummary, unsigned } from '../advancedPlanEvidence';
@@ -77,6 +78,29 @@ const ruleNotes = {
   SQL011: ['선택적 파라미터 검색 OR 그룹 발견', '필터 해제값, 선택도와 버전 확인. NULL형은 OPPO 적격성 확인', '분기·형식에 따른 결과 범위 차이와 재컴파일 비용', '변수 상태별 결과·계획과 CPU·경과시간·논리적 읽기 대조'],
 } as const;
 
+export function structureReportBlocks(summary: StructureSummary, prefix: string): ReportBlock[] {
+  const rows = (values: Record<string, number>, allowed: Readonly<Record<string, string>>) =>
+    Object.entries(values).filter(([key]) => Object.hasOwn(allowed, key)).map(([key, count]) => [allowed[key], String(count)]);
+  return [
+    tableBlock(prefix + '프로시저 구조 요약', ['집계 단위', '개수'], [
+      ['Batch', summary.batches], ['프로시저 정의', summary.procedures], ['문장 노드', summary.statementCount],
+      ['데이터 문장', summary.dataStatements], ['제어 문장', summary.controlStatements], ['컨테이너', summary.containers],
+      ['쿼리 블록', summary.queryBlocks], ['객체', summary.objectCount], ['읽기 참조 위치', summary.readPositions],
+      ['쓰기 참조 위치', summary.writePositions], ['쓰기 대상 문장', summary.writeStatements],
+      ['반복문', summary.loopCount], ['커서 정의', summary.cursorDefinitions], ['동적 호출', summary.dynamicCalls],
+      ['구조 검토 후보', summary.reviewCount], ['보류 표시 문장·객체', summary.holds],
+    ].map(([label, count]) => [String(label), String(count)])),
+    ...(Object.keys(summary.statements).length ?
+      [tableBlock(prefix + '문장 유형별 집계', ['유형', '문장'], rows(summary.statements, statementLabels))] : []),
+    ...(Object.keys(summary.objects).length ?
+      [tableBlock(prefix + '객체 유형별 집계', ['유형', '객체'], rows(summary.objects, objectLabels))] : []),
+    ...(Object.keys(summary.reviews).length ? [tableBlock(prefix + '구조 검토 후보', ['유형', '건수', '검증 방법'],
+      Object.entries(summary.reviews).flatMap(([key, count]) =>
+        Object.hasOwn(reviewGuide, key) ? [[reviewGuide[key].title, String(count), reviewGuide[key].steps]] : []))] : []),
+    { kind: 'list', items: structureLimitations },
+  ];
+}
+
 export function reportFromSql(analysis: AnalysisResult | null, statementLinks?: ReadonlyMap<string, SqlPlanLinkKind>):
   ReportSource & { guidance?: ReportBlock } {
   if (!analysis?.parseSucceeded) return { facts: [textBlock(noData)], review: [] };
@@ -110,10 +134,25 @@ export function reportFromSql(analysis: AnalysisResult | null, statementLinks?: 
     if (searchRuleIds.has(rule))
       linkRows.push([rule, String(automatic), String(manual), String(total - automatic - manual)]);
   }
+  const structure = analysis.structure;
+  const structureBlocks = structure ? structureReportBlocks(summarizeStructure(structure), '') : [];
+  if (structure) {
+    let automatic = 0;
+    let manual = 0;
+    for (const statement of structure.statements) {
+      const link = statement.linkStatementKey && statementLinks?.get(statement.linkStatementKey);
+      if (link === 'automatic') automatic++;
+      if (link === 'manual') manual++;
+    }
+    structureBlocks.push(textBlock('구조 문장과 실행계획 연결 · 자동 ' + automatic + '개 · 사용자 확인 ' + manual + '개'));
+  }
   return {
-    facts: facts.length ? [tableBlock('SQL 진단', ['규칙', '기록된 진단', '건수', '도구 실측'], facts),
-      ...(linkRows.length ? [tableBlock('검색 조건 진단의 실행계획 문장 연결', ['규칙', '자동', '사용자 지정', '미연결'], linkRows)] : [])]
-      : [textBlock('정적 분석 완료 · SQL001~011 진단 없음')],
+    facts: [
+      facts.length ? tableBlock('SQL 진단', ['규칙', '기록된 진단', '건수', '도구 실측'], facts)
+        : textBlock('정적 분석 완료 · SQL001~011 진단 없음'),
+      ...(linkRows.length ? [tableBlock('검색 조건 진단의 실행계획 문장 연결', ['규칙', '자동', '사용자 지정', '미연결'], linkRows)] : []),
+      ...structureBlocks,
+    ],
     review: [],
     ...(recommendations.length ? { guidance: tableBlock('SQL 개선 검토', ['규칙', '제안 유형', '사전 조건', '의미적 위험', '검증 절차'], recommendations) } : {}),
   };

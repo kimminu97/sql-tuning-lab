@@ -91,6 +91,15 @@ npm.cmd run dev
 
 Impact는 XML 그룹의 컴파일 추정치입니다. 초안의 Key 순서는 Equality 다음 Inequality이며, 역할 안에서는 XML 순서를 따릅니다. 실제 인덱스 적합성과 성능 효과는 별도 검증이 필요합니다. [설계 및 검증 정책](docs/phase11/index-candidate-analysis-design.md) · [합성 예제](backend/SqlTuningLab.Tests/Fixtures/Showplan/index-candidates-2022.sqlplan)
 
+## 프로시저 구조 분석
+
+1. 저장 프로시저 또는 일반 T-SQL 스크립트를 편집기에 붙여넣고 **SQL 분석**을 실행합니다.
+2. **프로시저 구조 분석**을 펼쳐 전체 입력, Batch 또는 프로시저별 문장과 참조 집계를 봅니다. **문장 트리**와 **객체 및 임시 객체**에서 문장·별칭·생성·쓰기·삭제 위치를 선택하면 Monaco에서 원문을 확인할 수 있습니다.
+3. **구조 검토 후보**에서 반복 읽기, 임시 테이블 수정, CTE, 반복문과 커서의 근거 및 추가 확인 방법을 확인합니다. **데이터 흐름**에는 방향별 목록과 관계 그래프가 있습니다. 큰 그래프는 선택한 문장이나 객체로 범위를 좁혀 탐색할 수 있습니다.
+4. 실행계획을 올리고 기존 문장 연결을 확인하면 해당 문장의 계획·병목·인덱스 검토를 열 수 있습니다. 보고서와 로컬 프로젝트에는 전체 건수와 유형만 저장됩니다. 프로젝트를 복원한 뒤 그래프를 보려면 원본 SQL을 다시 분석합니다.
+
+표시된 위치와 관계는 정적 근거입니다. 실제 실행 경로, 스캔 횟수, 성능 및 동적 SQL·외부 호출의 내부 동작은 미확인입니다. [설계, 지원 범위 및 검증](docs/phase11/procedure-structure-analysis-design.md)
+
 ## SQL 진단과 실행계획 연결
 
 1. 편집기에 `SELECT * FROM dbo.LinkSample`을 입력하고 **SQL 분석**을 누릅니다. [문장 연결용 합성 실행계획](backend/SqlTuningLab.Tests/Fixtures/Showplan/link-2022.sqlplan)을 엽니다.

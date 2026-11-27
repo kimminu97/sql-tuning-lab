@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.SqlServer.TransactSql.ScriptDom;
 using SqlTuningLab.Core.Rules;
+using SqlTuningLab.Core.Structure;
 
 namespace SqlTuningLab.Core;
 
@@ -18,6 +19,8 @@ public record AnalysisResult(bool ParseSucceeded, IReadOnlyList<Finding> Finding
     IReadOnlyList<SyntaxError> ParseErrors, string Disclaimer)
 {
     public IReadOnlyList<SqlStatementSpan> Statements { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProcedureStructureAnalysis? Structure { get; init; }
 }
 
 public static class SqlAnalyzer
@@ -25,7 +28,7 @@ public static class SqlAnalyzer
     public const int MaxLength = 200_000;
     private const string Disclaimer = "정적 분석 결과이며 실제 SQL 실행 성능을 측정하지 않았습니다.";
 
-    public static AnalysisResult Analyze(string sql)
+    public static AnalysisResult Analyze(string sql, bool includeStructure = false)
     {
         var fragment = Parse(sql, out var errors);
         if (errors.Count > 0)
@@ -53,7 +56,12 @@ public static class SqlAnalyzer
             .ToArray();
         var source = new SqlStatementSpans(sql);
         var statements = source.Read(fragment);
-        return new(true, source.Assign(statements, findings), [], Disclaimer) { Statements = statements };
+        source.Assign(statements, findings);
+        return new(true, findings, [], Disclaimer)
+        {
+            Statements = statements,
+            Structure = includeStructure ? ProcedureStructureAnalyzer.Analyze(fragment, source, statements, findings) : null
+        };
     }
 
     internal static TSqlFragment Parse(string sql, out IList<ParseError> errors)

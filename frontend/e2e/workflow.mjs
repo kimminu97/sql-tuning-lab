@@ -11,6 +11,7 @@ import { advancedIntegrationWorkflow, advancedScaleWorkflow, lookupWorkflow, mem
 import { bottleneckComparisonWorkflow, bottleneckExportWorkflow, bottleneckRankingWorkflow, bottleneckScaleWorkflow,
   bottleneckScopeWorkflow } from './bottleneck-workflow.mjs';
 import { indexAccessWorkflow, indexComparisonWorkflow, indexDraftWorkflow, indexScaleWorkflow, indexSourceWorkflow } from './index-workflow.mjs';
+import { procedureControls, procedureFlow, procedureHierarchy, procedureLinksExports, procedureRace, procedureTemps } from './procedure-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -32,7 +33,7 @@ after(async () => {
   if (!stack) return;
   try {
     // This suite sends synthetic source only. Neither transfer bodies nor parse errors may be logged with it.
-    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|SYNTHETIC_PRIVATE_INDEX11|88776611|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
+    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|SYNTHETIC_PRIVATE_INDEX11|PROCEDURE_PRIVATE_|88776611|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
   } finally { await stack.stop(); }
 });
 const e2e = (name, scenario, viewport) => test(name, { timeout: 60_000 }, t => withPage(stack, (page, context) =>
@@ -329,6 +330,13 @@ e2e('40 index draft, ScriptDom, clipboard, unsafe input and stale draft', indexD
 e2e('41 index access evidence, bottleneck navigation and scoped rows', indexAccessWorkflow);
 e2e('42 index comparison, SSMS, safe reports and project restore', page => indexComparisonWorkflow(stack, page));
 e2e('43 index scale, keyboard, list fallback and stale plan', (page, context, t) => indexScaleWorkflow(page, t), { width: 360, height: 850 });
+
+e2e('44 procedure tree, Unicode range and diagnosis navigation', procedureHierarchy);
+e2e('45 temporary objects, roles, lifetime and repeated updates', procedureTemps, { width: 360, height: 850 });
+e2e('46 branches, loops, cursors, error paths and opaque dynamic SQL', procedureControls);
+e2e('47 directed data flow, cycles, paging and large graph fallback', procedureFlow);
+e2e('48 linked plan, bottleneck, indexes, safe downloads and project restore', page => procedureLinksExports(stack, page));
+e2e('49 responsive procedure panel and stale SQL responses', procedureRace, { width: 360, height: 850 });
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

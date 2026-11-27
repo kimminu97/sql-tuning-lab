@@ -242,7 +242,7 @@ public class ExecutionPlanApiTests(WebApplicationFactory<Program> factory) : ICl
         Assert.Equal(413, context.Response.StatusCode);
     }
 
-    private sealed class RecordingLogger : ILoggerProvider, ILogger
+    internal sealed class RecordingLogger : ILoggerProvider, ILogger
     {
         public ConcurrentQueue<string> Messages { get; } = new();
         public ILogger CreateLogger(string categoryName) => this;

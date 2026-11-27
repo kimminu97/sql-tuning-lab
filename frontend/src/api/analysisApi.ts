@@ -8,7 +8,7 @@ export async function analyzeSql(sql: string, signal: AbortSignal): Promise<Anal
       mode: 'same-origin',
       redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sql, dialect: 'tsql' }),
+      body: JSON.stringify({ sql, dialect: 'tsql', includeStructure: true }),
       signal,
     });
   } catch {

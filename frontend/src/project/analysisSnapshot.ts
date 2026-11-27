@@ -2,6 +2,7 @@
 import type { PlanResult } from '../api/executionPlanApi';
 import { analyzeIndexes, repeatedCompositions, type IndexHold, type RelationshipKind } from '../indexAnalysis';
 import { bottleneckPolicyVersion, bottleneckScopes, metrics, reviewGroups, type Metric, type ReviewGroup } from '../bottleneckAnalysis';
+import { summarizeStructure, type StructureSummary } from '../procedureStructure';
 import type { AnalysisResult } from '../types/analysis';
 import { structuralTypes } from '../components/planComparisonMetrics';
 import { recordedPlanRules, summarizePlanDiagnostics } from '../planDiagnostics';
@@ -38,7 +39,7 @@ export type ComparisonSnapshot = {
 export type AnalysisSnapshot = {
   capturedAt: string;
   applicationVersion: string;
-  sql: { diagnostics: NamedCount[] } | null;
+  sql: { diagnostics: NamedCount[]; structure?: StructureSummary } | null;
   plan: {
     statements: number; operators: NamedCount[]; warnings: NamedCount[]; missingIndexCount: number;
     runtime: typeof runtimeStates[number]; timeRecordCount: number;
@@ -102,7 +103,7 @@ export function captureSnapshot(analysis: AnalysisResult | null, plan: PlanResul
   const sql = analysis?.parseSucceeded ? { diagnostics: ruleIds.flatMap(name => {
     const count = analysis.findings.filter(finding => finding.ruleId === name).length;
     return count ? [{ name, count }] : [];
-  }) } : null;
+  }), ...(analysis.structure ? { structure: summarizeStructure(analysis.structure) } : {}) } : null;
   if (!sql && !plan && !comparison) return null;
   const statements = plan?.statements ?? [];
   const diagnostics = summarizePlanDiagnostics(statements);
