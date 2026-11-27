@@ -4,6 +4,7 @@ import type { AnalysisResult } from '../types/analysis';
 import { conditionKeys, conditionLabels, evaluateMeasurements, metricLabels, observation, rateLabel, statuses, type Measurements } from './measurements';
 import { noData, reportFromPlan, reportFromSql, tableBlock, textBlock, type ComparisonReport, type ReportBlock } from './reportSources';
 import { snapshotBlocks } from './snapshotReport';
+import type { RewriteSummary } from '../rewriteCandidates';
 import type { AnalysisSnapshot } from '../project/analysisSnapshot';
 import { ssmsReportBlocks } from './ssmsReport';
 import type { SsmsSummary } from '../statistics/ssmsMeasurements';
@@ -18,6 +19,7 @@ export type ReportSources = {
   plan: PlanResult | null;
   comparison: ComparisonReport | null;
   sqlPlanLinks?: Parameters<typeof reportFromSql>[1];
+  rewriteSummary?: RewriteSummary;
   archive?: { snapshot: AnalysisSnapshot | null; needsSources: boolean };
 };
 
@@ -36,7 +38,7 @@ export function measurementLink(scope: object, linked: object | null): Measureme
 export function buildReport(draft: DraftIdentity, sources: ReportSources, measurements: Measurements,
   observed: ReturnType<typeof evaluateMeasurements>, association: MeasurementLink, ssms?: ReportSsms,
   correlation?: ReportBlock[]): ReportDocument {
-  const sql = reportFromSql(sources.analysis, sources.sqlPlanLinks);
+  const sql = reportFromSql(sources.analysis, sources.sqlPlanLinks, sources.rewriteSummary);
   const plan = reportFromPlan(sources.plan);
   const included = [sources.analysis ? 'SQL 정적 분석' : '', sources.plan ? '실행계획 파일' : '',
     sources.comparison ? '전후 실행계획 비교' : ''].filter(Boolean);

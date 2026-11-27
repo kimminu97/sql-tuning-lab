@@ -91,6 +91,14 @@ npm.cmd run dev
 
 Impact는 XML 그룹의 컴파일 추정치입니다. 초안의 Key 순서는 Equality 다음 Inequality이며, 역할 안에서는 XML 순서를 따릅니다. 실제 인덱스 적합성과 성능 효과는 별도 검증이 필요합니다. [설계 및 검증 정책](docs/phase11/index-candidate-analysis-design.md) · [합성 예제](backend/SqlTuningLab.Tests/Fixtures/Showplan/index-candidates-2022.sqlplan)
 
+## 개선 SQL 후보 검토
+
+1. SQL을 분석한 뒤 진단 카드의 **개선 SQL 검토**를 펼칩니다. 생성 가능, 메타데이터 확인 필요, 구조 개선 가이드, 생성 보류 상태로 필터링할 수 있습니다.
+2. **개선 SQL 생성 및 검증**을 눌러 기존 조건, 변경 범위와 개선안을 확인합니다. 조건식 조각, 검토용 전체 문장, 선택적 파라미터 분기 초안을 서로 구분해 복사할 수 있습니다.
+3. 전제조건과 의미 변경 위험을 먼저 확인합니다. 구문·AST 검증 결과와 SQL Server에서의 실제 결과 동등성·성능은 별도입니다. 같은 데이터와 파라미터로 중복·NULL·경계·오류를 비교하고 실제 실행계획 및 SSMS 실측을 검토하세요.
+
+보고서와 로컬 프로젝트에는 후보의 건수와 상태만 기록합니다. 저장한 파일을 복원하면 이전 집계를 확인할 수 있습니다. [지원 패턴, 보류 기준과 검증 설계](docs/phase12/sql-rewrite-candidate-design.md)
+
 ## 프로시저 구조 분석
 
 1. 저장 프로시저 또는 일반 T-SQL 스크립트를 편집기에 붙여넣고 **SQL 분석**을 실행합니다.
@@ -198,6 +206,7 @@ Microsoft 공개 Showplan 검증은 SQL_TUNING_E2E_PUBLIC_PLAN에 보고서에�
 ## 분석 범위와 API
 
 - `POST /api/analyze`에 `{"sql":"SELECT * FROM dbo.Orders;","dialect":"tsql"}` 형식의 JSON을 보냅니다. 빈 입력과 미지원 방언은 400, UTF-16 코드 단위 기준 200,000자 초과는 413을 반환합니다. 문법 오류는 HTTP 200과 `parseSucceeded: false`, 오류 코드와 위치를 반환합니다. 문법 오류가 있는 입력의 발견 목록은 비어 있습니다.
+- `includeStructure`와 `includeRewrites`를 각각 true로 요청하면 구조와 개선 후보 상태를 추가합니다. `POST /api/analyze/rewrite`에 같은 원문과 선택한 `pattern`, `sourceStart`, `sourceLength`를 전달하면 검토용 SQL의 구문·AST 검증 결과를 받을 수 있습니다.
 - SQL001은 일반, 한정 및 중첩 쿼리의 와일드카드 투영을 찾습니다. `COUNT(*)`, 주석과 문자열, `EXISTS`가 직접 검사하는 쿼리의 와일드카드 투영은 제외합니다.
 - SQL002는 WHERE 검색 조건의 컬럼 함수·형변환을, SQL003은 LIKE 상수 패턴의 선행 와일드카드를 찾습니다.
 - SQL004는 NOT IN 서브쿼리의 NULL 의미론을, SQL005는 한 WHERE 그룹의 OR 피연산자 3개 이상을, SQL006은 SELECT DISTINCT의 중복 제거를 검토 대상으로 표시합니다. [SQL001~006 탐지 범위와 예외](docs/analysis-rules.md)
@@ -205,11 +214,11 @@ Microsoft 공개 Showplan 검증은 SQL_TUNING_E2E_PUBLIC_PLAN에 보고서에�
 - SQL009는 검색 비교의 컬럼 NULL 처리, SQL010은 컬럼이 포함된 연산식, SQL011은 동일 변수의 NULL 또는 센티널 검사와 컬럼 등호 비교로 구성된 선택적 OR 그룹을 표시합니다. [SQL009~011 탐지 범위와 검증 근거](docs/phase10/search-predicate-rules-design.md)
 - 진단 범위는 1부터 시작하는 행과 UTF-16 열로 표현하며 끝 좌표는 범위에서 제외합니다. `O.*`는 한정자를 포함해 선택합니다. 편집하면 기존 결과와 진행 중인 요청이 무효화됩니다.
 - ScriptDom `TSql160Parser`는 SQL Server 2022 수준의 구문을 사용하며 인용 식별자 초기값은 켜짐입니다. 해당 문법에 없는 최신 구문과 `GO`를 제외한 SQLCMD 클라이언트 명령은 지원 범위 밖입니다. 문자열 내 동적 SQL과 DB 객체의 유효성은 분석하지 않습니다.
-- 분석은 로컬에서 이루어집니다. DB 연결, SQL 실행·재작성, 외부 AI 호출, 사용자 SQL 로깅 및 실제 성능 측정 기능은 제공하지 않습니다.
+- 분석은 로컬에서 이루어집니다. DB 연결, SQL 실행·자동 적용, 외부 AI 호출, 사용자 SQL 로깅 및 실제 성능 측정 기능은 제공하지 않습니다.
 
 ## 개선 후보와 검증 가이드
 
-분석 결과 카드에서 **적용 조건과 검증 체크리스트**를 펼쳐 스키마·NULL·반환 결과 관련 조건을 확인할 수 있습니다. 일부 단순 YEAR 비교와 동일 컬럼 OR 그룹에는 **검증 전 예시**가 표시됩니다. **후보 SQL 복사**는 조건식 조각을 클립보드에 복사하며 Monaco의 SQL은 그대로 유지됩니다. [지원 범위와 검증 방법](docs/phase4/suggestion-design.md)
+분석 결과 카드에서 **적용 조건과 검증 체크리스트**를 펼쳐 스키마·NULL·반환 결과 관련 조건을 확인할 수 있습니다. 일부 단순 YEAR 비교와 동일 컬럼 OR 그룹에는 **검증 전 예시**가 표시됩니다. **후보 SQL 복사**는 현재 원문 범위의 후보를 재검증한 뒤 조건식 조각을 클립보드에 복사합니다. Monaco의 원문은 그대로 유지됩니다. 새 후보와 전체 문장 비교는 카드의 **개선 SQL 검토**에서 사용할 수 있습니다. [지원 범위와 검증 방법](docs/phase12/sql-rewrite-candidate-design.md)
 
 SQL007·SQL008을 시험하려면 아래 예제를 편집기에 붙여넣고 **SQL 분석**을 누릅니다. SQL007은 JOIN의 `CAST`를, SQL008은 같은 변환식 3회를 표시합니다. 카드를 선택하면 대표 변환식이 강조됩니다. 적용 조건과 검증 체크리스트에서 자료형, Collation, NULL 및 변환 실패의 영향을 확인할 수 있습니다. 두 규칙은 검토 가이드만 제공합니다. 실행계획을 연결하면 같은 문장으로 이동할 수 있습니다. [형변환 검토와 SSMS 실측 절차](docs/phase9/static-conversion-rules-design.md#실행계획과-ssms-실측-검토)
 
@@ -220,7 +229,7 @@ JOIN dbo.SampleB AS B ON CAST(A.Code AS int) = B.Id
 WHERE CAST(A.Code AS int) > 10 AND CAST(A.Code AS int) < 50;
 ```
 
-SQL009~011을 시험하려면 아래 예제를 입력한 뒤 **SQL 분석**을 누릅니다. 카드를 키보드나 마우스로 선택하면 `ISNULL`, 전체 연산식, 선택적 OR 그룹의 각 원문 범위가 강조됩니다. **적용 조건과 검증 체크리스트**에서 NULL 처리, 자료형, 실행계획과 변수 상태별 실측 검토 방법을 확인할 수 있습니다. 세 규칙은 검토 가이드를 제공하며, SQL011의 NULL 기반 가이드는 SQL Server 2025 OPPO 요건을 설명합니다.
+SQL009~011을 시험하려면 아래 예제를 입력한 뒤 **SQL 분석**을 누릅니다. 카드를 키보드나 마우스로 선택하면 `ISNULL`, 전체 연산식, 선택적 OR 그룹의 각 원문 범위가 강조됩니다. **적용 조건과 검증 체크리스트**에서 NULL 처리, 자료형, 실행계획과 변수 상태별 실측 검토 방법을 확인할 수 있습니다. SQL009의 단순 int 동등 비교와 SQL011의 단일 NULL 선택 조건에는 조건부 후보를 검토할 수 있습니다. SQL010은 자료형과 오류 동작을 우선 확인합니다. SQL011의 NULL 기반 가이드는 SQL Server 2025 OPPO 요건을 설명합니다.
 
 ```sql
 SELECT Id

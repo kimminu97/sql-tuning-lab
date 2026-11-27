@@ -1,17 +1,27 @@
-import { memo, useState, type ReactNode } from 'react';
-import type { Finding, ImprovementSuggestion } from '../types/analysis';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { GenerateRewrite, RewriteOption } from '../rewriteCandidates';
+import { RewriteDetails } from './RewriteDetails';
+import type { Finding, ImprovementSuggestion, SqlRange } from '../types/analysis';
 
-export const FindingCard = memo(function FindingCard({ finding, index, selected, compact, onSelect, renderLink }: {
+export const FindingCard = memo(function FindingCard({ finding, index, selected, compact, onSelect, renderLink, options, generateRewrite, onLocate }: {
   finding: Finding;
   index: number;
   selected: boolean;
   compact: boolean;
   onSelect: (index: number, finding: Finding) => void;
   renderLink?: (finding: Finding) => ReactNode;
+  options?: RewriteOption[];
+  generateRewrite?: GenerateRewrite;
+  onLocate?: (range: SqlRange) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const improvement = finding.improvement;
-  const candidate = improvement?.suggestionType === 'conditional-sql' ? improvement.candidateSql : null;
+  const legacy = options?.find(option => option.state === 'eligible' && ['year-range', 'or-in'].includes(option.pattern));
+  const candidate = improvement?.suggestionType === 'conditional-sql' && (!options || legacy) ? improvement.candidateSql : null;
+  const verify = legacy && generateRewrite ? async (signal: AbortSignal) => {
+    const preview = await generateRewrite(legacy, signal);
+    return preview?.validation === 'passed' && preview.candidateSql === candidate;
+  } : undefined;
   const shortGuide = (!compact || expanded) && <dl>
     <dt>개선 방향</dt><dd>{finding.suggestion}</dd>
     <dt>검증 방법</dt><dd>{finding.verification}</dd>
@@ -28,30 +38,42 @@ export const FindingCard = memo(function FindingCard({ finding, index, selected,
       {compact && <span className="finding-measurement">도구 실측 · 미측정</span>}
       {!compact && <>
         {shortGuide}
-        {candidate && <Candidate sql={candidate} ruleId={finding.ruleId} />}
+        {candidate && <Candidate sql={candidate} ruleId={finding.ruleId} verify={verify} />}
       </>}
       {(compact || improvement) && <details className="improvement-details" onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary>적용 조건과 검증 체크리스트</summary>
         {expanded && <>
           {compact && shortGuide}
-          {compact && candidate && <Candidate sql={candidate} ruleId={finding.ruleId} />}
+          {compact && candidate && <Candidate sql={candidate} ruleId={finding.ruleId} verify={verify} />}
           {improvement && <ImprovementDetails improvement={improvement} />}
           {compact && renderLink?.(finding)}
         </>}
       </details>}
+      {options?.length && generateRewrite && onLocate
+        ? <RewriteDetails options={options} ruleId={finding.ruleId} generate={generateRewrite} onLocate={onLocate} /> : null}
       {!compact && renderLink?.(finding)}
     </li>
   );
 });
 
-function Candidate({ sql, ruleId }: { sql: string; ruleId: string }) {
+function Candidate({ sql, ruleId, verify }: { sql: string; ruleId: string; verify?: (signal: AbortSignal) => Promise<boolean> }) {
   const [copyStatus, setCopyStatus] = useState('');
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
   async function copyCandidate() {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
     try {
+      if (verify && !await verify(controller.signal)) {
+        if (!controller.signal.aborted) setCopyStatus('현재 원문 범위의 후보를 구문 검증하지 못했습니다.');
+        return;
+      }
+      if (controller.signal.aborted) return;
       await navigator.clipboard.writeText(sql);
       setCopyStatus('후보 SQL을 복사했습니다.');
     } catch {
-      setCopyStatus('클립보드에 복사할 수 없습니다. 코드 영역에서 직접 복사하세요.');
+      if (!controller.signal.aborted) setCopyStatus('후보를 검증하거나 클립보드에 복사할 수 없습니다.');
     }
   }
   return (

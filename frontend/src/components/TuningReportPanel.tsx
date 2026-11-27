@@ -64,7 +64,7 @@ function Field({ label, children, error }: {
   </div>;
 }
 
-export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, scope, project = null, hasSessionWork = false, onOpen,
+export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, rewriteSummary, scope, project = null, hasSessionWork = false, onOpen,
   planEvidence = noPlanEvidence, sqlScope = scope }: ReportSources & {
   scope: object; project?: LocalProject | null; hasSessionWork?: boolean; onOpen?: (project: LocalProject) => void;
   planEvidence?: SideMap<PlanEvidence | null>; sqlScope?: object;
@@ -107,10 +107,10 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, sc
   const needsSources = past ? !!((past.sql && !analysis) || (past.plan && !plan) || (past.comparison && !hasComparison)) : !hasSources;
   const comparisonSnapshot = comparison?.snapshot ?? null;
   const currentSnapshot = useMemo(() => captureSnapshot(analysis, plan, comparisonSnapshot, applicationVersion,
-    new Date().toISOString()), [analysis, plan, comparisonSnapshot]);
-  const report = useMemo(() => open ? buildReport({ title, purpose, memo, authoredAt }, { analysis, plan, comparison, sqlPlanLinks,
+    new Date().toISOString(), rewriteSummary), [analysis, plan, comparisonSnapshot, rewriteSummary]);
+  const report = useMemo(() => open ? buildReport({ title, purpose, memo, authoredAt }, { analysis, plan, comparison, sqlPlanLinks, rewriteSummary,
     archive: project ? { snapshot: past, needsSources } : undefined }, measurements, observed, association, representative, exportCorrelation) : null,
-  [open, title, purpose, memo, authoredAt, analysis, plan, comparison, sqlPlanLinks, project, past, needsSources, measurements, observed, association, representative,
+  [open, title, purpose, memo, authoredAt, analysis, plan, comparison, sqlPlanLinks, rewriteSummary, project, past, needsSources, measurements, observed, association, representative,
     exportCorrelation]);
   const ready = reviewed === report && !observed.invalid;
 

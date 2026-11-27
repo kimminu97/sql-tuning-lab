@@ -77,7 +77,7 @@ async function analyzeInput(page, sql, expectedCount) {
   const analysis = page.locator('#analysis-heading').locator('..').locator('..');
   await analysis.getByText('검토 항목 ' + json.findings.length + '개', { exact: true }).waitFor();
   await page.evaluate(settle);
-  const { structure, ...legacy } = json;
+  const { structure, rewrites: _rewrites, ...legacy } = json;
   return { structure, timings: { analyze: retain(performance.now() - started), headers: retain(headers - started),
     transferAndRead: retain(textReady - headers), bytes: Buffer.byteLength(raw), legacyHash: hash(legacy) } };
 }

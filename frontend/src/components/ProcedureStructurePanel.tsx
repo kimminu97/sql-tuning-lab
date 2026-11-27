@@ -224,7 +224,9 @@ function ProcedureWorkspace({ model, findings, onLocate, requested, matchingPlan
         if (!guide) return null;
         return <li key={i}><details><summary>{guide.title} · 근거 {review.evidenceCount}개</summary>
           <p>{scopeNames.get(review.scopeKey)}{review.objectKey && ` · ${label(review.objectKey)}`}</p>
+          <p>구조 개선 가이드 · 실제 성능 미측정</p>
           <p>{guide.steps}</p><p>{guide.risk}</p>
+          <p>관련 SQL 진단 {new Set(review.statementKeys.flatMap(key => index.statements.get(key)?.findingIndexes ?? [])).size}개 · 문장 상세에서 위치와 기존 계획 근거를 확인하세요.</p>
           <ReviewStatements keys={review.statementKeys.filter(key => visibleKeys.has(key))} label={label} goTo={goToStatement} />
         </details></li>;
       })}</ul>

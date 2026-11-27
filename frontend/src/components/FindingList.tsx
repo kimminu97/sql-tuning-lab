@@ -1,22 +1,26 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import type { Finding } from '../types/analysis';
+import { rewriteStates, stateLabels, type GenerateRewrite, type RewriteOption, type RewriteState } from '../rewriteCandidates';
+import type { Finding, SqlRange } from '../types/analysis';
 import { FindingCard } from './FindingCard';
 
 const pageSizes = [25, 50, 100] as const;
-type Filters = { rule: string; severity: '' | Finding['severity']; order: 'position' | 'rule' };
-type Entry = { finding: Finding; index: number };
-const initialFilters: Filters = { rule: '', severity: '', order: 'position' };
+type Filters = { rule: string; severity: '' | Finding['severity']; order: 'position' | 'rule'; rewrite: '' | RewriteState };
+type Entry = { finding: Finding; index: number; options?: RewriteOption[] };
+const initialFilters: Filters = { rule: '', severity: '', order: 'position', rewrite: '' };
 
-function filteredEntries(entries: Entry[], { rule, severity, order }: Filters) {
-  const filtered = rule || severity ? entries.filter(({ finding }) =>
-    (!rule || finding.ruleId === rule) && (!severity || finding.severity === severity)) : entries;
+function filteredEntries(entries: Entry[], { rule, severity, order, rewrite }: Filters) {
+  const filtered = rule || severity || rewrite ? entries.filter(({ finding, options }) =>
+    (!rule || finding.ruleId === rule) && (!severity || finding.severity === severity) &&
+    (!rewrite || options?.some(option => option.state === rewrite))) : entries;
   // The API already orders findings by source range. A stable sort preserves that order within each rule.
   return order === 'rule' ? [...filtered].sort((a, b) => a.finding.ruleId.localeCompare(b.finding.ruleId)) : filtered;
 }
 
-export function FindingList({ findings, onSelect, onClear, renderLink }: {
+export function FindingList({ findings, onSelect, onClear, renderLink, options, generateRewrite }: {
   findings: Finding[];
-  onSelect: (finding: Finding) => void;
+  onSelect: (range: SqlRange) => void;
+  options?: RewriteOption[];
+  generateRewrite?: GenerateRewrite;
   onClear: () => void;
   renderLink?: (finding: Finding) => ReactNode;
 }) {
@@ -24,7 +28,14 @@ export function FindingList({ findings, onSelect, onClear, renderLink }: {
   const [pageSize, setPageSize] = useState<number>(50);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
-  const entries = useMemo(() => findings.map((finding, index) => ({ finding, index })), [findings]);
+  const entries = useMemo(() => {
+    const byFinding = new Map<number, RewriteOption[]>();
+    for (const option of options ?? []) {
+      const group = byFinding.get(option.findingIndex);
+      if (group) group.push(option); else byFinding.set(option.findingIndex, [option]);
+    }
+    return findings.map((finding, index) => ({ finding, index, options: byFinding.get(index) }));
+  }, [findings, options]);
   const rules = useMemo(() => [...new Set(findings.map(finding => finding.ruleId))].sort(), [findings]);
   const filtered = useMemo(() => filteredEntries(entries, filters), [entries, filters]);
   const pages = Math.ceil(filtered.length / pageSize);
@@ -75,6 +86,11 @@ export function FindingList({ findings, onSelect, onClear, renderLink }: {
           onChange={event => changeFilters({ ...filters, order: event.target.value as Filters['order'] })}>
           <option value="position">원문 위치</option><option value="rule">규칙 ID 순</option>
         </select></label>
+        {options && <label>개선 후보 상태<select value={filters.rewrite}
+          onChange={event => changeFilters({ ...filters, rewrite: event.target.value as Filters['rewrite'] })}>
+          <option value="">전체 개선 상태</option>
+          {rewriteStates.map(key => <option key={key} value={key}>{stateLabels[key]}</option>)}
+        </select></label>}
         {hasPageControls && <label>페이지당 진단<select value={pageSize} onChange={event => resize(Number(event.target.value))}>
           {pageSizes.map(size => <option key={size} value={size}>{size}개</option>)}
         </select></label>}
@@ -91,8 +107,9 @@ export function FindingList({ findings, onSelect, onClear, renderLink }: {
       </div>}
     </div>
     {displayed.length ? <ul className="findings">
-      {displayed.map(({ finding, index }) => <FindingCard key={index} index={index} finding={finding}
-        selected={selected === index} compact={compact} onSelect={activate} renderLink={renderLink} />)}
+      {displayed.map(({ finding, index, options: findingOptions }) => <FindingCard key={index} index={index} finding={finding}
+        selected={selected === index} compact={compact} onSelect={activate} renderLink={renderLink} options={findingOptions}
+        generateRewrite={generateRewrite} onLocate={onSelect} />)}
     </ul> : <p>필터에 해당하는 진단이 없습니다.</p>}
   </>;
 }

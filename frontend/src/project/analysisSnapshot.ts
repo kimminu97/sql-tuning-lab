@@ -3,6 +3,7 @@ import type { PlanResult } from '../api/executionPlanApi';
 import { analyzeIndexes, repeatedCompositions, type IndexHold, type RelationshipKind } from '../indexAnalysis';
 import { bottleneckPolicyVersion, bottleneckScopes, metrics, reviewGroups, type Metric, type ReviewGroup } from '../bottleneckAnalysis';
 import { summarizeStructure, type StructureSummary } from '../procedureStructure';
+import { summarizeRewrites, type RewriteSummary } from '../rewriteCandidates';
 import type { AnalysisResult } from '../types/analysis';
 import { structuralTypes } from '../components/planComparisonMetrics';
 import { recordedPlanRules, summarizePlanDiagnostics } from '../planDiagnostics';
@@ -39,7 +40,7 @@ export type ComparisonSnapshot = {
 export type AnalysisSnapshot = {
   capturedAt: string;
   applicationVersion: string;
-  sql: { diagnostics: NamedCount[]; structure?: StructureSummary } | null;
+  sql: { diagnostics: NamedCount[]; structure?: StructureSummary; rewrites?: RewriteSummary } | null;
   plan: {
     statements: number; operators: NamedCount[]; warnings: NamedCount[]; missingIndexCount: number;
     runtime: typeof runtimeStates[number]; timeRecordCount: number;
@@ -99,11 +100,14 @@ export function snapshotLabel(value: string | null, labels: readonly string[]) {
 }
 
 export function captureSnapshot(analysis: AnalysisResult | null, plan: PlanResult | null,
-  comparison: ComparisonSnapshot | null, applicationVersion: string, capturedAt: string): AnalysisSnapshot | null {
+  comparison: ComparisonSnapshot | null, applicationVersion: string, capturedAt: string, rewriteSummary?: RewriteSummary): AnalysisSnapshot | null {
+  const rewrites = rewriteSummary ?? (analysis?.rewrites
+    ? summarizeRewrites(analysis.findings.length, analysis.rewrites, undefined, analysis.structure?.reviews.length) : undefined);
   const sql = analysis?.parseSucceeded ? { diagnostics: ruleIds.flatMap(name => {
     const count = analysis.findings.filter(finding => finding.ruleId === name).length;
     return count ? [{ name, count }] : [];
-  }), ...(analysis.structure ? { structure: summarizeStructure(analysis.structure) } : {}) } : null;
+  }), ...(analysis.structure ? { structure: summarizeStructure(analysis.structure) } : {}),
+    ...(rewrites ? { rewrites } : {}) } : null;
   if (!sql && !plan && !comparison) return null;
   const statements = plan?.statements ?? [];
   const diagnostics = summarizePlanDiagnostics(statements);

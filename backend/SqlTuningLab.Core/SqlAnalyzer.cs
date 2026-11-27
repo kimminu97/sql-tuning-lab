@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.SqlServer.TransactSql.ScriptDom;
 using SqlTuningLab.Core.Rules;
+using SqlTuningLab.Core.Rewrites;
 using SqlTuningLab.Core.Structure;
 
 namespace SqlTuningLab.Core;
@@ -21,6 +22,8 @@ public record AnalysisResult(bool ParseSucceeded, IReadOnlyList<Finding> Finding
     public IReadOnlyList<SqlStatementSpan> Statements { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ProcedureStructureAnalysis? Structure { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<RewriteOption>? Rewrites { get; init; }
 }
 
 public static class SqlAnalyzer
@@ -28,7 +31,7 @@ public static class SqlAnalyzer
     public const int MaxLength = 200_000;
     private const string Disclaimer = "정적 분석 결과이며 실제 SQL 실행 성능을 측정하지 않았습니다.";
 
-    public static AnalysisResult Analyze(string sql, bool includeStructure = false)
+    public static AnalysisResult Analyze(string sql, bool includeStructure = false, bool includeRewrites = false)
     {
         var fragment = Parse(sql, out var errors);
         if (errors.Count > 0)
@@ -60,7 +63,8 @@ public static class SqlAnalyzer
         return new(true, findings, [], Disclaimer)
         {
             Statements = statements,
-            Structure = includeStructure ? ProcedureStructureAnalyzer.Analyze(fragment, source, statements, findings) : null
+            Structure = includeStructure ? ProcedureStructureAnalyzer.Analyze(fragment, source, statements, findings) : null,
+            Rewrites = includeRewrites ? RewriteEngine.Catalog(sql, fragment, source, statements, findings) : null
         };
     }
 

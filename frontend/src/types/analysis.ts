@@ -1,3 +1,4 @@
+import type { RewriteOption } from '../rewriteCandidates';
 import type { ProcedureStructure } from './structure';
 
 export interface SqlRange {
@@ -47,4 +48,5 @@ export interface AnalysisResult {
   disclaimer: string;
   statements?: SqlStatementSpan[];
   structure?: ProcedureStructure;
+  rewrites?: RewriteOption[];
 }

@@ -2,7 +2,7 @@
 import { metricDefinitions, metrics, reviewGroups } from '../bottleneckAnalysis';
 import { indexHoldLabels, relationshipKinds, relationshipLabels, type IndexHold } from '../indexAnalysis';
 import type { AnalysisSnapshot } from '../project/analysisSnapshot';
-import { noData, structureReportBlocks, tableBlock, textBlock, type ReportBlock } from './reportSources';
+import { noData, rewriteReportBlocks, structureReportBlocks, tableBlock, textBlock, type ReportBlock } from './reportSources';
 import { cardinalityHoldCodes, cardinalityHoldLabels } from '../planDiagnostics';
 
 export function snapshotBlocks(snapshot: AnalysisSnapshot, needsSources: boolean): ReportBlock[] {
@@ -17,6 +17,7 @@ export function snapshotBlocks(snapshot: AnalysisSnapshot, needsSources: boolean
       ? tableBlock('이전 SQL 진단 건수', ['규칙', '기록 건수'], snapshot.sql.diagnostics.map(row => [row.name, String(row.count)]))
       : textBlock('이전 SQL 진단 · 기록된 항목 없음'));
     if (snapshot.sql.structure) blocks.push(...structureReportBlocks(snapshot.sql.structure, '이전 스냅샷 · '));
+    if (snapshot.sql.rewrites) blocks.push(...rewriteReportBlocks(snapshot.sql.rewrites, '이전 스냅샷 · '));
   } else blocks.push(textBlock('이전 SQL 분석 · ' + noData));
   if (snapshot.plan) {
     const plan = snapshot.plan;

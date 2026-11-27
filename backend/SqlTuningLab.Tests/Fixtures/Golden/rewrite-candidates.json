@@ -1,0 +1,423 @@
+[
+  {
+    "caseId": "year-utf16",
+    "sql": "-- 한국🚀\r\nSELECT Id FROM dbo.Rows AS A WHERE YEAR(A.Stamp) = 2026;",
+    "ruleId": "SQL002",
+    "pattern": "year-range",
+    "sourceStart": 44,
+    "sourceLength": 20,
+    "expected": "(A.Stamp >= '20260101' AND A.Stamp < '20270101')",
+    "requires": [
+      "RequiresColumnType"
+    ]
+  },
+  {
+    "caseId": "month-december",
+    "sql": "SELECT * FROM dbo.Sales A WHERE YEAR(A.Stamp) = 2026 AND MONTH(A.Stamp) = 12;",
+    "ruleId": "SQL002",
+    "pattern": "month-range",
+    "sourceStart": 32,
+    "sourceLength": 44,
+    "expected": "(A.Stamp >= '20261201' AND A.Stamp < '20270101')",
+    "requires": [
+      "RequiresColumnType",
+      "RequiresValueRange"
+    ]
+  },
+  {
+    "caseId": "month-leap",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE (MONTH(A.Stamp) = 2) AND (YEAR(A.Stamp) = 2024);",
+    "ruleId": "SQL002",
+    "pattern": "month-range",
+    "sourceStart": 33,
+    "sourceLength": 47,
+    "expected": "(A.Stamp >= '20240201' AND A.Stamp < '20240301')",
+    "requires": [
+      "RequiresValueRange"
+    ]
+  },
+  {
+    "caseId": "cast-leap",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE CAST(A.Stamp AS date) = '20240229';",
+    "ruleId": "SQL002",
+    "pattern": "cast-date",
+    "sourceStart": 33,
+    "sourceLength": 34,
+    "expected": "(A.Stamp >= '20240229' AND A.Stamp < '20240301')",
+    "requires": [
+      "RequiresColumnType"
+    ]
+  },
+  {
+    "caseId": "convert-min",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE CONVERT(date, A.Stamp) = '00010101';",
+    "ruleId": "SQL002",
+    "pattern": "convert-date",
+    "sourceStart": 33,
+    "sourceLength": 35,
+    "expected": "(A.Stamp >= '00010101' AND A.Stamp < '00010102')",
+    "requires": [
+      "RequiresColumnType"
+    ]
+  },
+  {
+    "caseId": "cast-datetime-min",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE CAST(A.Stamp AS date) = '17530101';",
+    "ruleId": "SQL002",
+    "pattern": "cast-date",
+    "sourceStart": 33,
+    "sourceLength": 34,
+    "expected": "(A.Stamp >= '17530101' AND A.Stamp < '17530102')",
+    "requires": [
+      "RequiresColumnType"
+    ]
+  },
+  {
+    "caseId": "cast-small-bound",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE CAST(A.Stamp AS date) = '20790606';",
+    "ruleId": "SQL002",
+    "pattern": "cast-date",
+    "sourceStart": 33,
+    "sourceLength": 34,
+    "expected": "(A.Stamp >= '20790606' AND A.Stamp < '20790607')",
+    "requires": [
+      "RequiresColumnType"
+    ]
+  },
+  {
+    "caseId": "year-max-old",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE YEAR(A.Stamp) = 9999;",
+    "ruleId": "SQL002",
+    "pattern": "year-range"
+  },
+  {
+    "caseId": "year-min-old",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE YEAR(A.Stamp) = 1752;",
+    "ruleId": "SQL002",
+    "pattern": "year-range"
+  },
+  {
+    "caseId": "month-alone",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE MONTH(A.Stamp) = 2;",
+    "ruleId": "SQL002",
+    "pattern": "month-range"
+  },
+  {
+    "caseId": "year-or-month",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE YEAR(A.Stamp) = 2024 OR MONTH(A.Stamp) = 2;",
+    "ruleId": "SQL002",
+    "pattern": "month-range"
+  },
+  {
+    "caseId": "different-column",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE YEAR(A.StartDate) = 2024 AND MONTH(A.EndDate) = 2;",
+    "ruleId": "SQL002",
+    "pattern": "month-range",
+    "reason": "date-boundary-or-column"
+  },
+  {
+    "caseId": "different-alias",
+    "sql": "SELECT A.Id FROM dbo.Sales A JOIN dbo.Sales B ON A.Id=B.Id WHERE YEAR(A.Stamp)=2024 AND MONTH(B.Stamp)=2;",
+    "ruleId": "SQL002",
+    "pattern": "month-range"
+  },
+  {
+    "caseId": "wrong-month",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE YEAR(A.Stamp) = 2024 AND MONTH(A.Stamp) = 13;",
+    "ruleId": "SQL002",
+    "pattern": "month-range",
+    "reason": "date-boundary-or-column"
+  },
+  {
+    "caseId": "max-month",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE YEAR(A.Stamp) = 9999 AND MONTH(A.Stamp) = 12;",
+    "ruleId": "SQL002",
+    "pattern": "month-range"
+  },
+  {
+    "caseId": "wrong-date",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE CAST(A.Stamp AS date) = '20230229';",
+    "ruleId": "SQL002",
+    "pattern": "cast-date",
+    "reason": "date-literal"
+  },
+  {
+    "caseId": "max-date",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE CAST(A.Stamp AS date) = '99991231';",
+    "ruleId": "SQL002",
+    "pattern": "cast-date",
+    "reason": "date-literal"
+  },
+  {
+    "caseId": "ambiguous-date",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE CAST(A.Stamp AS date) = '02/03/2024';",
+    "ruleId": "SQL002",
+    "pattern": "cast-date"
+  },
+  {
+    "caseId": "style",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE CONVERT(date, A.Stamp, 112) = '20241125';",
+    "ruleId": "SQL002",
+    "pattern": "convert-date"
+  },
+  {
+    "caseId": "try-cast",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE TRY_CAST(A.Stamp AS date) = '20241125';",
+    "ruleId": "SQL002",
+    "pattern": "cast-date"
+  },
+  {
+    "caseId": "known-offset-expression",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE CAST(CAST(A.Stamp AS datetimeoffset) AS date) = '20241125';",
+    "ruleId": "SQL002",
+    "pattern": "cast-date"
+  },
+  {
+    "caseId": "comment-in-range",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE YEAR(A./* anchor */Stamp) = 2026;",
+    "ruleId": "SQL002",
+    "pattern": "year-range",
+    "reason": "embedded-comment"
+  },
+  {
+    "caseId": "not-in-basic",
+    "sql": "SELECT A.Id FROM dbo.Sales AS A WHERE A.Id NOT IN (SELECT B.Id FROM dbo.Excluded AS B);",
+    "ruleId": "SQL004",
+    "pattern": "not-in-exists",
+    "sourceStart": 38,
+    "sourceLength": 48,
+    "expected": "(NOT EXISTS (SELECT 1 FROM dbo.Excluded AS B WHERE B.Id = A.Id))",
+    "requires": [
+      "RequiresNonNullableOperand",
+      "RequiresCompatibleComparison",
+      "RequiresObjectBinding"
+    ]
+  },
+  {
+    "caseId": "not-in-filter",
+    "sql": "SELECT A.Id FROM dbo.Sales AS A WHERE A.Id NOT IN (SELECT B.Id FROM dbo.Excluded AS B WHERE B.Flag=1 OR B.Flag=2);",
+    "ruleId": "SQL004",
+    "pattern": "not-in-exists",
+    "sourceStart": 38,
+    "sourceLength": 75,
+    "expected": "(NOT EXISTS (SELECT 1 FROM dbo.Excluded AS B WHERE (B.Flag=1 OR B.Flag=2) AND B.Id = A.Id))",
+    "requires": [
+      "RequiresNonNullableOperand"
+    ]
+  },
+  {
+    "caseId": "anti-top",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE A.Id NOT IN (SELECT TOP(1) B.Id FROM dbo.Excluded B);",
+    "ruleId": "SQL004",
+    "pattern": "not-in-exists",
+    "reason": "binding-or-subquery"
+  },
+  {
+    "caseId": "anti-correlated",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE A.Id NOT IN (SELECT B.Id FROM dbo.Excluded B WHERE B.OwnerId=A.Id);",
+    "ruleId": "SQL004",
+    "pattern": "not-in-exists"
+  },
+  {
+    "caseId": "anti-alias-conflict",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE A.Id NOT IN (SELECT a.Id FROM dbo.Excluded a);",
+    "ruleId": "SQL004",
+    "pattern": "not-in-exists"
+  },
+  {
+    "caseId": "anti-outer-join",
+    "sql": "SELECT A.Id FROM dbo.Sales C LEFT JOIN dbo.Sales A ON A.Id=C.Id WHERE A.Id NOT IN (SELECT B.Id FROM dbo.Excluded B);",
+    "ruleId": "SQL004",
+    "pattern": "not-in-exists"
+  },
+  {
+    "caseId": "anti-union",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE A.Id NOT IN (SELECT B.Id FROM dbo.Excluded B UNION SELECT C.Id FROM dbo.Excluded C);",
+    "ruleId": "SQL004",
+    "pattern": "not-in-exists"
+  },
+  {
+    "caseId": "anti-volatile",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE A.Id NOT IN (SELECT B.Id FROM dbo.Excluded B WHERE B.Tag=NEWID());",
+    "ruleId": "SQL004",
+    "pattern": "not-in-exists"
+  },
+  {
+    "caseId": "anti-no-proven-alias",
+    "sql": "SELECT Id FROM dbo.Sales WHERE Id NOT IN (SELECT Id FROM dbo.Excluded);",
+    "ruleId": "SQL004",
+    "pattern": "not-in-exists"
+  },
+  {
+    "caseId": "or-same",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE A.K=1 OR A.K=2 OR A.K=2;",
+    "ruleId": "SQL005",
+    "pattern": "or-in",
+    "sourceStart": 35,
+    "sourceLength": 23,
+    "expected": "(A.K IN (1, 2, 2))",
+    "requires": [
+      "RequiresCompatibleComparison"
+    ]
+  },
+  {
+    "caseId": "or-parameter",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE A.K=1 OR A.K=2 OR A.K=@p;",
+    "ruleId": "SQL005",
+    "pattern": "or-in"
+  },
+  {
+    "caseId": "or-mixed",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE A.K=1 OR A.K=2 OR A.K='3';",
+    "ruleId": "SQL005",
+    "pattern": "or-in"
+  },
+  {
+    "caseId": "or-null",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE A.K=1 OR A.K=2 OR A.K=NULL;",
+    "ruleId": "SQL005",
+    "pattern": "or-in"
+  },
+  {
+    "caseId": "or-collation",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE A.K COLLATE Latin1_General_CI_AS='a' OR A.K='b' OR A.K='c';",
+    "ruleId": "SQL005",
+    "pattern": "or-in"
+  },
+  {
+    "caseId": "isnull-int",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE ISNULL(A.K, 0) = 0 AND A.Id>1;",
+    "ruleId": "SQL009",
+    "pattern": "isnull-int",
+    "sourceStart": 35,
+    "sourceLength": 18,
+    "expected": "(A.K = 0 OR A.K IS NULL)",
+    "requires": [
+      "RequiresColumnType"
+    ]
+  },
+  {
+    "caseId": "coalesce-int",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE (0 = COALESCE(A.K, 0) OR A.Id>1);",
+    "ruleId": "SQL009",
+    "pattern": "coalesce-int",
+    "sourceStart": 36,
+    "sourceLength": 20,
+    "expected": "(A.K = 0 OR A.K IS NULL)",
+    "requires": [
+      "RequiresColumnType"
+    ]
+  },
+  {
+    "caseId": "null-string",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE ISNULL(A.K, 'abc') = 'abc';",
+    "ruleId": "SQL009",
+    "pattern": "isnull-int"
+  },
+  {
+    "caseId": "coalesce-different",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE COALESCE(A.K, 0) = 1;",
+    "ruleId": "SQL009",
+    "pattern": "coalesce-int"
+  },
+  {
+    "caseId": "coalesce-many",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE COALESCE(A.K, NULL, 0) = 0;",
+    "ruleId": "SQL009",
+    "pattern": "coalesce-int"
+  },
+  {
+    "caseId": "null-negated",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE NOT (ISNULL(A.K, 0) = 0);",
+    "ruleId": "SQL009",
+    "pattern": "isnull-int"
+  },
+  {
+    "caseId": "null-join",
+    "sql": "SELECT A.Id FROM dbo.Sales A LEFT JOIN dbo.Sales B ON ISNULL(B.K, 0)=0;",
+    "ruleId": "SQL009",
+    "pattern": "isnull-int"
+  },
+  {
+    "caseId": "null-user-function",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE dbo.[ISNULL](A.K, 0)=0;",
+    "ruleId": "SQL009",
+    "pattern": "isnull-int"
+  },
+  {
+    "caseId": "null-volatile",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE ISNULL(A.K, CHECKSUM(NEWID()))=0;",
+    "ruleId": "SQL009",
+    "pattern": "isnull-int"
+  },
+  {
+    "caseId": "optional-order",
+    "sql": "SELECT TOP(5) A.Id FROM dbo.Sales A WHERE (A.Id=@p OR @p IS NULL) ORDER BY A.Id;",
+    "ruleId": "SQL011",
+    "pattern": "optional-null",
+    "sourceStart": 0,
+    "sourceLength": 80,
+    "expected": "IF @p IS NULL\nBEGIN\nSELECT TOP(5) A.Id FROM dbo.Sales A  ORDER BY A.Id;\nEND\nELSE\nBEGIN\nSELECT TOP(5) A.Id FROM dbo.Sales A WHERE (A.Id=@p) ORDER BY A.Id;\nEND",
+    "requires": [
+      "RequiresExecutionContext"
+    ]
+  },
+  {
+    "caseId": "optional-sentinel",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE @p=0 OR A.Id=@p;",
+    "ruleId": "SQL011",
+    "pattern": "optional-null",
+    "reason": "sentinel"
+  },
+  {
+    "caseId": "optional-vars",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE @a IS NULL OR A.Id=@b;",
+    "ruleId": "SQL011",
+    "pattern": "optional-null"
+  },
+  {
+    "caseId": "optional-multiple",
+    "sql": "SELECT A.Id FROM dbo.Sales A WHERE (@a IS NULL OR A.Id=@a) AND (@b IS NULL OR A.K=@b);",
+    "ruleId": "SQL011",
+    "pattern": "optional-null",
+    "reason": "control-context"
+  },
+  {
+    "caseId": "optional-conditional",
+    "sql": "IF 1=1 SELECT A.Id FROM dbo.Sales A WHERE @p IS NULL OR A.Id=@p;",
+    "ruleId": "SQL011",
+    "pattern": "optional-null",
+    "reason": "control-context"
+  },
+  {
+    "caseId": "optional-into",
+    "sql": "SELECT A.Id INTO #rows FROM dbo.Sales A WHERE @p IS NULL OR A.Id=@p;",
+    "ruleId": "SQL011",
+    "pattern": "optional-null"
+  },
+  {
+    "caseId": "optional-assignment",
+    "sql": "SELECT @result=A.Id FROM dbo.Sales A WHERE @p IS NULL OR A.Id=@p;",
+    "ruleId": "SQL011",
+    "pattern": "optional-null"
+  },
+  {
+    "caseId": "quoted-identifier",
+    "sql": "SET QUOTED_IDENTIFIER OFF; SELECT Id FROM dbo.Sales WHERE YEAR(Stamp)=2026;",
+    "ruleId": "SQL002",
+    "pattern": "year-range",
+    "reason": "quoted-identifier"
+  },
+  {
+    "caseId": "month-flat-and-chain",
+    "sql": "SELECT Id FROM dbo.Sales A WHERE A.Flag=1 AND YEAR(A.Stamp)=2024 AND MONTH(A.Stamp)=2 AND A.Visible=1;",
+    "ruleId": "SQL002",
+    "pattern": "month-range",
+    "sourceStart": 46,
+    "sourceLength": 39,
+    "expected": "(A.Stamp >= '20240201' AND A.Stamp < '20240301')",
+    "requires": [
+      "RequiresValueRange"
+    ]
+  }
+]

@@ -12,6 +12,7 @@ import { bottleneckComparisonWorkflow, bottleneckExportWorkflow, bottleneckRanki
   bottleneckScopeWorkflow } from './bottleneck-workflow.mjs';
 import { indexAccessWorkflow, indexComparisonWorkflow, indexDraftWorkflow, indexScaleWorkflow, indexSourceWorkflow } from './index-workflow.mjs';
 import { procedureControls, procedureFlow, procedureHierarchy, procedureLinksExports, procedureRace, procedureTemps } from './procedure-workflow.mjs';
+import { rewriteDates, rewriteExport, rewriteNullAndAntiJoin, rewriteOptional, rewriteProcedureAndPlan, rewriteStaleAndScale } from './rewrite-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -33,7 +34,7 @@ after(async () => {
   if (!stack) return;
   try {
     // This suite sends synthetic source only. Neither transfer bodies nor parse errors may be logged with it.
-    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|SYNTHETIC_PRIVATE_INDEX11|PROCEDURE_PRIVATE_|88776611|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
+    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|SYNTHETIC_PRIVATE_INDEX11|PROCEDURE_PRIVATE_|REWRITE_PRIVATE_|88776611|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
   } finally { await stack.stop(); }
 });
 const e2e = (name, scenario, viewport) => test(name, { timeout: 60_000 }, t => withPage(stack, (page, context) =>
@@ -337,6 +338,13 @@ e2e('46 branches, loops, cursors, error paths and opaque dynamic SQL', procedure
 e2e('47 directed data flow, cycles, paging and large graph fallback', procedureFlow);
 e2e('48 linked plan, bottleneck, indexes, safe downloads and project restore', page => procedureLinksExports(stack, page));
 e2e('49 responsive procedure panel and stale SQL responses', procedureRace, { width: 360, height: 850 });
+
+e2e('50 date candidates, conflict, exact diff, keyboard and original SQL', rewriteDates);
+e2e('51 NOT IN and NULL candidates with conditional evidence and holds', rewriteNullAndAntiJoin, { width: 360, height: 850 });
+e2e('52 optional parameter branches preserve TOP, WHERE and ORDER BY', rewriteOptional);
+e2e('53 procedure review guides and existing linked plan, bottleneck, index evidence', rewriteProcedureAndPlan);
+e2e('54 safe candidate summaries in Markdown, HTML and project restoration', page => rewriteExport(stack, page));
+e2e('55 deferred rewrites, paging and stale preview invalidation', rewriteStaleAndScale, { width: 360, height: 850 });
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

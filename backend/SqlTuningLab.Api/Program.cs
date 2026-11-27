@@ -44,14 +44,15 @@ static void MapApi(WebApplication app)
         if (!string.Equals(input.Dialect, "tsql", StringComparison.OrdinalIgnoreCase))
             return Results.BadRequest(new { message = "T-SQL 방언만 지원합니다." });
 
-        return Results.Ok(SqlAnalyzer.Analyze(input.Sql, input.IncludeStructure));
+        return Results.Ok(SqlAnalyzer.Analyze(input.Sql, input.IncludeStructure, input.IncludeRewrites));
     });
 
+    app.MapPost("/api/analyze/rewrite", RewriteEndpoint.Generate);
     app.MapPost("/api/execution-plan/analyze", ExecutionPlanEndpoint.Analyze);
     app.MapPost("/api/execution-plan/compare", PlanComparisonEndpoint.Compare);
     app.MapPost("/api/execution-plan/index-draft", IndexDraftEndpoint.Generate);
     app.MapPost("/api/sql-plan-links", SqlPlanLinkEndpoint.Match);
 }
 
-public record AnalyzeRequest(string? Sql, string? Dialect, bool IncludeStructure = false);
+public record AnalyzeRequest(string? Sql, string? Dialect, bool IncludeStructure = false, bool IncludeRewrites = false);
 public partial class Program;

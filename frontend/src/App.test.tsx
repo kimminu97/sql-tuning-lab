@@ -54,7 +54,7 @@ test('submits SQL, renders findings, and moves to the selected range', async () 
   const [url, options] = fetch.mock.calls[0];
   expect(url).toBe('/api/analyze');
   expect(options.method).toBe('POST');
-  expect(JSON.parse(options.body)).toEqual({ sql: 'SELECT *\nFROM dbo.Orders;', dialect: 'tsql', includeStructure: true });
+  expect(JSON.parse(options.body)).toEqual({ sql: 'SELECT *\nFROM dbo.Orders;', dialect: 'tsql', includeStructure: true, includeRewrites: true });
   expect(await screen.findByText('검토 항목 1개')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: /SQL001.*SELECT \*/ }));
   expect(highlight).toHaveBeenCalledWith(expect.objectContaining({

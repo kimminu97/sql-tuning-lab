@@ -2,7 +2,8 @@ import { ExecutionPlanPanel } from './components/ExecutionPlanPanel';
 import type { PlanDiagnosticLink } from './components/BottleneckPanel';
 import { PlanComparisonPanel } from './components/PlanComparisonPanel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { analyzeSql } from './api/analysisApi';
+import { rewriteKey, summarizeRewrites, type GenerateRewrite, type RewritePreview } from './rewriteCandidates';
+import { analyzeSql, generateRewrite } from './api/analysisApi';
 import { AnalysisPanel, type AnalysisState } from './components/AnalysisPanel';
 import { SqlEditor, type SqlEditorHandle } from './components/SqlEditor';
 import { describeLink, linkLabels, planStatementLabel, SqlPlanLinkPanel, sqlStatementLabel } from './components/SqlPlanLinkPanel';
@@ -38,9 +39,14 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const [planEvidence, setPlanEvidence] = useState<SideMap<PlanEvidence | null>>({ before: null, after: null });
   const [planInputs, changePlanInput] = useState(0);
   const activeRequest = useRef<AbortController | null>(null);
+  const activeResult = useRef<AnalysisResult | null>(null);
+  const [validations, setValidations] = useState<ReadonlyMap<string, RewritePreview['validation']>>(() => new Map());
   const editor = useRef<SqlEditorHandle>(null);
   const revision = useRef(0);
   const analysis = state.kind === 'result' && state.result.parseSucceeded ? state.result : null;
+  const rewriteSummary = useMemo(() => analysis?.rewrites
+    ? summarizeRewrites(analysis.findings.length, analysis.rewrites, validations, analysis.structure?.reviews.length)
+    : undefined, [analysis, validations]);
   const structureOwners = useMemo(() => {
     const result = new Map<Finding, string>();
     if (analysis?.structure) for (const statement of analysis.structure.statements)
@@ -82,11 +88,15 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const navigation = openLink && session && openLink.analysis === session.analysis && openLink.upload === session.upload &&
     links.linkFor(openLink.sqlStatementKey).planStatementKey === openLink.planStatementKey ? openLink : null;
 
-  useEffect(() => () => activeRequest.current?.abort(), []);
+  useEffect(() => () => {
+    activeRequest.current?.abort();
+    activeResult.current = null;
+  }, []);
 
   const changeSql = useCallback((value: string) => {
     activeRequest.current?.abort();
     setSql(value);
+    activeResult.current = null;
     setState({ kind: 'idle' });
     setOpenLink(null);
     setStructureRequest(undefined);
@@ -108,10 +118,15 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     clearFinding();
     setOpenLink(null);
     setStructureRequest(undefined);
+    activeResult.current = null;
+    setValidations(new Map());
     setState({ kind: 'loading' });
     try {
       const result = await analyzeSql(sql, controller.signal);
-      if (!controller.signal.aborted) setState({ kind: 'result', result, revision: ++revision.current });
+      if (!controller.signal.aborted) {
+        activeResult.current = result;
+        setState({ kind: 'result', result, revision: ++revision.current });
+      }
     } catch (error) {
       if (!controller.signal.aborted) {
         const message = error instanceof Error ? error.message : 'SQL 분석 요청에 실패했습니다.';
@@ -121,6 +136,18 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
       if (activeRequest.current === controller) activeRequest.current = null;
     }
   }
+
+  const requestRewrite: GenerateRewrite = useCallback(async (option, signal) => {
+    if (!analysis || activeResult.current !== analysis || option.state !== 'eligible' || !option.range) return;
+    const preview = await generateRewrite(sql, option, signal);
+    if (signal.aborted || activeResult.current !== analysis) return;
+    if (preview.validation === 'passed' && (preview.range?.sourceStart !== option.range.sourceStart ||
+        preview.range.sourceLength !== option.range.sourceLength ||
+        sql.slice(option.range.sourceStart, option.range.sourceStart + option.range.sourceLength) !== preview.originalSql))
+      return;
+    setValidations(previous => new Map(previous).set(rewriteKey(option), preview.validation));
+    return preview;
+  }, [analysis, sql]);
 
   const openPlan = useCallback((sqlStatementKey: string, destination: PlanDestination = 'plan') => {
     const target = links.linkFor(sqlStatementKey).planStatementKey;
@@ -158,7 +185,13 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
         <p><strong>{linkLabels[link.status]}</strong> · {describeLink(link)}</p>
         {plan && <p>실행계획 문장 · {planStatementLabel(plan)}</p>}
         {operator && <p>사용자가 지정한 검토 연산자 · {operator.physicalOp} · NodeId {operator.nodeId ?? '미기록'}</p>}
-        {plan && <button type="button" onClick={() => openPlan(statement.statementKey)}>관련 실행계획 열기</button>}
+        {plan && <div className="rewrite-actions">
+          <button type="button" onClick={() => openPlan(statement.statementKey)}>관련 실행계획 열기</button>
+          {analysis?.rewrites && <>
+            <button type="button" onClick={() => openPlan(statement.statementKey, 'bottleneck')}>연결 문장 병목 근거</button>
+            <button type="button" onClick={() => openPlan(statement.statementKey, 'index')}>연결 문장 인덱스 근거</button>
+          </>}
+        </div>}
       </div>
     );
   }, [analysis, links.linkFor, openPlan, selectFinding, session, structureOwners]);
@@ -181,7 +214,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
           <SqlEditor initialSql={startingSql} onChange={changeSql} editorRef={editor} />
         </section>
         <AnalysisPanel state={state} onSelect={selectFinding} onClear={clearFinding}
-          renderLink={session || analysis?.structure ? renderLink : undefined} />
+          renderLink={session || analysis?.structure ? renderLink : undefined} generateRewrite={requestRewrite} rewriteSummary={rewriteSummary} />
       </div>
       {analysis?.structure && state.kind === 'result' &&
         <ProcedureStructurePanel key={state.revision} model={analysis.structure} findings={analysis.findings}
@@ -197,7 +230,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
         onReview={navigation ? review => links.markOperator(navigation.sqlStatementKey, review) : undefined} />
       <PlanComparisonPanel onReport={setComparisonReport} onInputChange={changeComparisonInput} onEvidence={setPlanEvidence} />
       <TuningReportPanel analysis={analysis} plan={upload?.result ?? null} comparison={comparisonReport} scope={reportScope}
-        sqlPlanLinks={reportSqlPlanLinks}
+        sqlPlanLinks={reportSqlPlanLinks} rewriteSummary={rewriteSummary}
         project={project} hasSessionWork={sql !== startingSql || state.kind !== 'idle' || planInputs > 0} onOpen={openProject}
         planEvidence={planEvidence} sqlScope={sqlScope} />
     </main>

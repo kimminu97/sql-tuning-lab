@@ -70,11 +70,11 @@ export const flagLabels: Readonly<Record<string, string>> = {
   'if-exists': '조건부 삭제 문법',
 };
 export const reviewGuide: Readonly<Record<string, { title: string; steps: string; risk: string }>> = {
-  'repeated-read': { title: '여러 문장의 반복 읽기', steps: '각 조건·그룹화와 실제 IO, 중간 쓰기 또는 결과 재사용 가능성을 대조하세요.',
+  'repeated-read': { title: '여러 문장의 반복 읽기', steps: '각 조건·그룹화와 실제 IO, 중간 쓰기, 트랜잭션 및 결과 재사용 가능성을 대조하세요.',
     risk: '다른 분기나 중간 데이터 변경 때문에 합치면 결과가 달라질 수 있습니다.' },
   'same-statement-read': { title: '같은 문장 내 반복 참조', steps: '별칭별 조인 조건과 실제 계획을 확인하세요.',
     risk: 'Self Join은 서로 다른 관계를 나타낼 수 있습니다.' },
-  'temp-repeated-update': { title: '임시 테이블 반복 UPDATE', steps: '각 수정 대상과 입력, 조건, 순서, 수정 행 수·IO를 확인하세요.',
+  'temp-repeated-update': { title: '임시 테이블 반복 UPDATE', steps: '각 수정 컬럼과 입력, 조건, 앞선 변경 의존성, 트리거, 수정 행 수·IO를 확인하세요.',
     risk: '컬럼 의존성, NULL, 조인 행 수, 트랜잭션·오류 경로에 따라 통합 시 의미가 달라질 수 있습니다.' },
   'temp-usage': { title: '임시 테이블 읽기·쓰기 검토', steps: '생성 범위, 입력 행, 인덱스와 삭제·재생성 위치를 살피세요.',
     risk: '호출자와 분기, 오류에 따라 객체의 수명이 달라질 수 있습니다.' },

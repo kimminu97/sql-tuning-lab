@@ -127,6 +127,16 @@ test('03 Host, Origin, Fetch Metadata and preflight on real HTTP requests', asyn
     assert.equal(response.headers['access-control-allow-origin'], undefined);
   }
   assert.equal((await post({}, analyzePath, '{broken')).status, 400);
+  const rewriteSql = 'SELECT Id FROM dbo.PackageSynthetic WHERE ISNULL(Id,0)=0;';
+  const edit = 'ISNULL(Id,0)=0';
+  const rewrite = JSON.stringify({ sql: rewriteSql, dialect: 'tsql', pattern: 'isnull-int',
+    sourceStart: rewriteSql.indexOf(edit), sourceLength: edit.length });
+  const rewritePath = analyzePath + '/rewrite';
+  assert.equal((await post({ Origin: 'https://example.invalid' }, rewritePath, rewrite)).status, 403);
+  const local = await post({ Origin: origin, 'Sec-Fetch-Site': 'same-origin' }, rewritePath, rewrite);
+  assert.equal(local.status, 200);
+  assert.equal(JSON.parse(local.body).validation, 'passed');
+  assert.equal(local.headers['access-control-allow-origin'], undefined);
 
   await withPage(app, async page => {
     await page.goto(`http://127.0.0.1:${occupied.address().port}/`);

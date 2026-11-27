@@ -278,3 +278,12 @@ button:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
 .structure-graph-node > * { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
 .structure-graph-col-0 { left: 0; }
 .structure-graph-col-1 { right: 0; }
+
+.rewrite-summary { margin-block: .5rem .85rem; overflow-wrap: anywhere; }
+.rewrite-details, .rewrite-candidate { margin-block: .55rem; min-width: 0; }
+.rewrite-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .45rem; }
+.rewrite-diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.rewrite-diff pre { margin: .2rem 0; padding: .4rem; border: 1px solid currentColor; border-radius: .25rem; overflow: auto; max-height: 20rem; }
+.rewrite-diff del { background: color-mix(in srgb, #db6060 22%, transparent); }
+.rewrite-diff ins { background: color-mix(in srgb, #2f9c6c 22%, transparent); }
+@media (max-width: 650px) { .rewrite-diff { grid-template-columns: minmax(0, 1fr); } }

@@ -6,6 +6,7 @@ import { bottleneckGroups, comparisonModes, counterStates, holdReasons, operator
   type AnalysisSnapshot } from './analysisSnapshot';
 import { hasSideValues, hasSsmsValues, maxRuns, runStates, type SsmsSummary } from '../statistics/ssmsMeasurements';
 import { maxCounter, maxMessageBytes, maxRecords } from '../statistics/ssmsParser';
+import { patternLabels, reasonLabels, rewriteCountKeys } from '../rewriteCandidates';
 import { objectLabels, reviewGuide, statementLabels, structureCountKeys } from '../procedureStructure';
 import { cardinalityHoldCodes, planRuleIds, spillKinds, statWarningKinds } from '../planDiagnostics';
 
@@ -174,10 +175,20 @@ function validateSnapshot(value: unknown) {
   appVersion(snapshot.applicationVersion);
   if (snapshot.sql === null && snapshot.plan === null && snapshot.comparison === null) invalid();
   if (snapshot.sql !== null) {
-    const hasStructure = Object.hasOwn(object(snapshot.sql), 'structure');
-    const sql = shape(snapshot.sql, hasStructure ? ['diagnostics', 'structure'] : ['diagnostics']);
+    const summaries = ['structure', 'rewrites'].filter(key => Object.hasOwn(object(snapshot.sql), key));
+    const sql = shape(snapshot.sql, ['diagnostics', ...summaries]);
     validateCountRows(sql.diagnostics, ruleIds, ['count']);
-    if (hasStructure) {
+    if (summaries.includes('rewrites')) {
+      const codes = { patterns: patternLabels, validatedPatterns: patternLabels, reasons: reasonLabels };
+      const summary = shape(sql.rewrites, [...rewriteCountKeys, ...Object.keys(codes)]);
+      for (const key of rewriteCountKeys) countValue(summary[key]);
+      for (const [key, allowed] of Object.entries(codes))
+        for (const [pattern, count] of Object.entries(object(summary[key]))) {
+          if (!Object.hasOwn(allowed, pattern)) invalid();
+          countValue(count);
+        }
+    }
+    if (summaries.includes('structure')) {
       const maps = { statements: statementLabels, objects: objectLabels, reviews: reviewGuide };
       const summary = shape(sql.structure, [...structureCountKeys, ...Object.keys(maps)]);
       for (const key of structureCountKeys) countValue(summary[key]);

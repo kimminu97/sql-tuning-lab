@@ -1,5 +1,6 @@
 import { memo, type ReactNode } from 'react';
-import type { AnalysisResult, Finding } from '../types/analysis';
+import type { GenerateRewrite, RewriteSummary } from '../rewriteCandidates';
+import type { AnalysisResult, Finding, SqlRange } from '../types/analysis';
 import { FindingList } from './FindingList';
 
 export type AnalysisState =
@@ -7,9 +8,11 @@ export type AnalysisState =
   | { kind: 'error'; message: string }
   | { kind: 'result'; result: AnalysisResult; revision: number };
 
-export const AnalysisPanel = memo(function AnalysisPanel({ state, onSelect, onClear, renderLink }: {
+export const AnalysisPanel = memo(function AnalysisPanel({ state, onSelect, onClear, renderLink, generateRewrite, rewriteSummary }: {
   state: AnalysisState;
-  onSelect: (finding: Finding) => void;
+  onSelect: (range: SqlRange) => void;
+  generateRewrite?: GenerateRewrite;
+  rewriteSummary?: RewriteSummary;
   onClear: () => void;
   renderLink?: (finding: Finding) => ReactNode;
 }) {
@@ -38,9 +41,14 @@ export const AnalysisPanel = memo(function AnalysisPanel({ state, onSelect, onCl
             ))}</ul>
           </div>
         )}
+        {rewriteSummary && <p className="rewrite-summary" aria-label="개선 후보 전체 집계">
+          생성 가능 진단 {rewriteSummary.eligibleFindings}개 · 후보 {rewriteSummary.eligible}개 · 구문 검증 완료 {rewriteSummary.validated}개
+          {' · '}메타데이터 확인 필요 {rewriteSummary.metadata}개 · 구조 개선 가이드 {rewriteSummary.guidance}개
+          {' · '}생성 보류 {rewriteSummary.held}개 · 생성 검증 보류 {rewriteSummary.generationHeld}개
+        </p>}
         {state.kind === 'result' && state.result.findings.length > 0 &&
           <FindingList key={state.revision} findings={state.result.findings}
-            onSelect={onSelect} onClear={onClear} renderLink={renderLink} />}
+            onSelect={onSelect} onClear={onClear} renderLink={renderLink} options={result?.rewrites} generateRewrite={generateRewrite} />}
         {result && <p className="disclaimer">{result.disclaimer}</p>}
       </div>
     </section>

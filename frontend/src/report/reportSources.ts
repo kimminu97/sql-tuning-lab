@@ -4,6 +4,7 @@ import type { BottleneckComparison } from '../bottleneckComparison';
 import { bottleneckBlocks, bottleneckComparisonBlocks } from './bottleneckReport';
 import type { IndexComparison } from '../indexComparison';
 import { reportIndexComparison, reportIndexReview } from './indexReport';
+import { patternLabels, patternPrerequisites, reasonLabels, summarizeRewrites, type RewriteSummary } from '../rewriteCandidates';
 import { objectLabels, reviewGuide, statementLabels, structureLimitations, summarizeStructure, type StructureSummary } from '../procedureStructure';
 import type { AnalysisResult } from '../types/analysis';
 import { cardinalityHoldLabels, comparePlanDiagnostics, planRuleNames, recordedPlanRules, summarizePlanDiagnostics } from '../planDiagnostics';
@@ -101,7 +102,25 @@ export function structureReportBlocks(summary: StructureSummary, prefix: string)
   ];
 }
 
-export function reportFromSql(analysis: AnalysisResult | null, statementLinks?: ReadonlyMap<string, SqlPlanLinkKind>):
+export function rewriteReportBlocks(summary: RewriteSummary, prefix = ''): ReportBlock[] {
+  const blocks: ReportBlock[] = [
+    tableBlock(prefix + '개선 SQL 후보 요약', ['집계 단위', '개수'], [
+      ['전체 진단', summary.findings], ['생성 가능 진단', summary.eligibleFindings], ['생성 가능 후보', summary.eligible],
+      ['구문·AST 검증 완료', summary.validated], ['메타데이터 확인 필요', summary.metadata], ['구조 개선 가이드', summary.guidance],
+      ['생성 보류', summary.held], ['생성 검증 보류', summary.generationHeld],
+    ].map(([label, count]) => [String(label), String(count)])),
+    textBlock('실제 결과 동등성 미검증 · 성능 미측정. NULL과 날짜·숫자 경계, 오류, 중복을 포함한 결과, 자료형과 정렬을 대조하세요.'),
+  ];
+  const patterns = Object.entries(summary.patterns).filter(([code]) => Object.hasOwn(patternLabels, code));
+  if (patterns.length) blocks.push(tableBlock(prefix + '개선 패턴별 건수', ['패턴', '생성 가능', '구문 검증 완료', '적용 전 확인'],
+    patterns.map(([code, count]) => [patternLabels[code], String(count), String(summary.validatedPatterns[code] ?? 0), patternPrerequisites[code]])));
+  const reasons = Object.entries(summary.reasons).filter(([code]) => Object.hasOwn(reasonLabels, code));
+  if (reasons.length) blocks.push(tableBlock(prefix + '개선 보류 근거', ['근거', '건수'],
+    reasons.map(([code, count]) => [reasonLabels[code], String(count)])));
+  return blocks;
+}
+
+export function reportFromSql(analysis: AnalysisResult | null, statementLinks?: ReadonlyMap<string, SqlPlanLinkKind>, rewriteSummary?: RewriteSummary):
   ReportSource & { guidance?: ReportBlock } {
   if (!analysis?.parseSucceeded) return { facts: [textBlock(noData)], review: [] };
   const facts: string[][] = [];
@@ -135,6 +154,8 @@ export function reportFromSql(analysis: AnalysisResult | null, statementLinks?: 
       linkRows.push([rule, String(automatic), String(manual), String(total - automatic - manual)]);
   }
   const structure = analysis.structure;
+  const rewrites = rewriteSummary ?? (analysis.rewrites
+    ? summarizeRewrites(analysis.findings.length, analysis.rewrites, undefined, structure?.reviews.length) : undefined);
   const structureBlocks = structure ? structureReportBlocks(summarizeStructure(structure), '') : [];
   if (structure) {
     let automatic = 0;
@@ -152,6 +173,7 @@ export function reportFromSql(analysis: AnalysisResult | null, statementLinks?: 
         : textBlock('정적 분석 완료 · SQL001~011 진단 없음'),
       ...(linkRows.length ? [tableBlock('검색 조건 진단의 실행계획 문장 연결', ['규칙', '자동', '사용자 지정', '미연결'], linkRows)] : []),
       ...structureBlocks,
+      ...(rewrites ? rewriteReportBlocks(rewrites) : []),
     ],
     review: [],
     ...(recommendations.length ? { guidance: tableBlock('SQL 개선 검토', ['규칙', '제안 유형', '사전 조건', '의미적 위험', '검증 절차'], recommendations) } : {}),
