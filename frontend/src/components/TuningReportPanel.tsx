@@ -64,7 +64,7 @@ function Field({ label, children, error }: {
   </div>;
 }
 
-export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, rewriteSummary, scope, project = null, hasSessionWork = false, onOpen,
+export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, rewriteSummary, schemaSummary, scope, project = null, hasSessionWork = false, onOpen,
   planEvidence = noPlanEvidence, sqlScope = scope }: ReportSources & {
   scope: object; project?: LocalProject | null; hasSessionWork?: boolean; onOpen?: (project: LocalProject) => void;
   planEvidence?: SideMap<PlanEvidence | null>; sqlScope?: object;
@@ -104,13 +104,13 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
   const past = project?.content.snapshot ?? null;
   const hasComparison = !!comparison && comparison.snapshot.mode !== 'pending';
   const hasSources = !!(analysis || plan || hasComparison);
-  const needsSources = past ? !!((past.sql && !analysis) || (past.plan && !plan) || (past.comparison && !hasComparison)) : !hasSources;
+  const needsSources = past ? !!((past.sql && !analysis) || (past.plan && !plan) || (past.comparison && !hasComparison) || (past.schema && !schemaSummary)) : !hasSources;
   const comparisonSnapshot = comparison?.snapshot ?? null;
   const currentSnapshot = useMemo(() => captureSnapshot(analysis, plan, comparisonSnapshot, applicationVersion,
-    new Date().toISOString(), rewriteSummary), [analysis, plan, comparisonSnapshot, rewriteSummary]);
-  const report = useMemo(() => open ? buildReport({ title, purpose, memo, authoredAt }, { analysis, plan, comparison, sqlPlanLinks, rewriteSummary,
+    new Date().toISOString(), rewriteSummary, schemaSummary), [analysis, plan, comparisonSnapshot, rewriteSummary, schemaSummary]);
+  const report = useMemo(() => open ? buildReport({ title, purpose, memo, authoredAt }, { analysis, plan, comparison, sqlPlanLinks, rewriteSummary, schemaSummary,
     archive: project ? { snapshot: past, needsSources } : undefined }, measurements, observed, association, representative, exportCorrelation) : null,
-  [open, title, purpose, memo, authoredAt, analysis, plan, comparison, sqlPlanLinks, rewriteSummary, project, past, needsSources, measurements, observed, association, representative,
+  [open, title, purpose, memo, authoredAt, analysis, plan, comparison, sqlPlanLinks, rewriteSummary, schemaSummary, project, past, needsSources, measurements, observed, association, representative,
     exportCorrelation]);
   const ready = reviewed === report && !observed.invalid;
 
@@ -152,6 +152,7 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
         {project && <div className="project-history">
           <p>{needsSources ? '원본 재연결 필요 · SQL을 다시 입력하고 실행계획 파일을 다시 선택하세요.'
             : '현재 자료는 이 세션에서 새로 분석했습니다. 이전 기록은 별도로 표시됩니다.'}</p>
+          {past?.schema && !schemaSummary && <p>이전 오프라인 스키마 집계를 표시합니다. 전제조건을 재평가하려면 스키마를 다시 입력하세요.</p>}
           <details className="report-group">
             <summary>이전 분석 스냅샷</summary>
             {past ? snapshotBlocks(past, needsSources).map((block, index) => <PreviewBlock key={index} block={block} />)
@@ -161,6 +162,7 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
         <ul className="report-inventory" aria-label="분석 자료 포함 현황">
           <li>SQL 정적 분석 · <strong>{analysis ? '포함' : '자료 없음'}</strong></li>
           <li>실행계획 파일 · <strong>{plan ? '포함' : '자료 없음'}</strong></li>
+          {schemaSummary && <li>오프라인 스키마 · <strong>집계 포함</strong></li>}
           <li>전후 실행계획 비교 · <strong>{comparison ? '포함' : '자료 없음'}</strong></li>
         </ul>
         <SsmsStatisticsPanel conditions={measurements.conditions} onAdopt={adoptSsms}

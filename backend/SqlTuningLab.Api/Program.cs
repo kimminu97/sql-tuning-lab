@@ -48,7 +48,13 @@ static void MapApi(WebApplication app)
     });
 
     app.MapPost("/api/analyze/rewrite", RewriteEndpoint.Generate);
+    app.MapPost("/api/schema/import", SchemaEndpoints.Import);
+    app.MapPost("/api/schema/evaluate", SchemaEndpoints.Evaluate);
+    app.MapPost("/api/schema/index", SchemaEndpoints.Index);
+    app.MapPost("/api/schema/index-summary", SchemaEndpoints.IndexSummary);
+    app.MapPost("/api/schema/existing-indexes", SchemaEndpoints.ExistingIndexes);
     app.MapPost("/api/execution-plan/analyze", ExecutionPlanEndpoint.Analyze);
+    app.MapPost("/api/schema/plan-objects", ExecutionPlanEndpoint.AnalyzeSchemaObjects);
     app.MapPost("/api/execution-plan/compare", PlanComparisonEndpoint.Compare);
     app.MapPost("/api/execution-plan/index-draft", IndexDraftEndpoint.Generate);
     app.MapPost("/api/sql-plan-links", SqlPlanLinkEndpoint.Match);

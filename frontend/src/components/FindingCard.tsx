@@ -1,5 +1,8 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { GenerateRewrite, RewriteOption } from '../rewriteCandidates';
+import { rewriteKey, type GenerateRewrite, type RewriteOption } from '../rewriteCandidates';
+import { useSchema } from '../schema/schemaContext';
+import { requiresBlock } from '../schema/schemaModels';
+import { DiagnosticEvidence } from '../schema/SchemaEvidence';
 import { RewriteDetails } from './RewriteDetails';
 import type { Finding, ImprovementSuggestion, SqlRange } from '../types/analysis';
 
@@ -15,9 +18,13 @@ export const FindingCard = memo(function FindingCard({ finding, index, selected,
   onLocate?: (range: SqlRange) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const schema = useSchema();
+  const evidence = schema?.diagnostics.get(index);
   const improvement = finding.improvement;
   const legacy = options?.find(option => option.state === 'eligible' && ['year-range', 'or-in'].includes(option.pattern));
-  const candidate = improvement?.suggestionType === 'conditional-sql' && (!options || legacy) ? improvement.candidateSql : null;
+  const schemaBlocks = legacy && requiresBlock(schema?.candidates.get(rewriteKey(legacy)));
+  const candidate = improvement?.suggestionType === 'conditional-sql' && (!options || legacy) &&
+    !schemaBlocks && !schema?.pending ? improvement.candidateSql : null;
   const verify = legacy && generateRewrite ? async (signal: AbortSignal) => {
     const preview = await generateRewrite(legacy, signal);
     return preview?.validation === 'passed' && preview.candidateSql === candidate;
@@ -38,17 +45,18 @@ export const FindingCard = memo(function FindingCard({ finding, index, selected,
       {compact && <span className="finding-measurement">도구 실측 · 미측정</span>}
       {!compact && <>
         {shortGuide}
-        {candidate && <Candidate sql={candidate} ruleId={finding.ruleId} verify={verify} />}
+        {candidate && <Candidate key={schema?.revision} sql={candidate} ruleId={finding.ruleId} verify={verify} />}
       </>}
       {(compact || improvement) && <details className="improvement-details" onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary>적용 조건과 검증 체크리스트</summary>
         {expanded && <>
           {compact && shortGuide}
-          {compact && candidate && <Candidate sql={candidate} ruleId={finding.ruleId} verify={verify} />}
+          {compact && candidate && <Candidate key={schema?.revision} sql={candidate} ruleId={finding.ruleId} verify={verify} />}
           {improvement && <ImprovementDetails improvement={improvement} />}
           {compact && renderLink?.(finding)}
         </>}
       </details>}
+      {evidence && <DiagnosticEvidence key={schema?.revision} item={evidence} />}
       {options?.length && generateRewrite && onLocate
         ? <RewriteDetails options={options} ruleId={finding.ruleId} generate={generateRewrite} onLocate={onLocate} /> : null}
       {!compact && renderLink?.(finding)}

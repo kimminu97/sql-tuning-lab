@@ -4,6 +4,10 @@ import { holdLabels } from '../bottleneckAnalysis';
 import { accessRuntime, analyzeIndexes, indexGuide, indexHoldLabels, indexRoles, relationshipLabels, repeatedCompositions,
   type IndexAccess, type IndexAnalysis, type IndexProposal } from '../indexAnalysis';
 import type { PlanDiagnosticLink } from './BottleneckPanel';
+import { schemaIndexRequest } from '../schema/schemaApi';
+import { useSchema } from '../schema/schemaContext';
+import { IndexSchemaEvidence, schemaIndexHold } from '../schema/SchemaPlanEvidence';
+import type { SchemaIndexAssessment } from '../schema/schemaModels';
 
 export type IndexNavigation = { statementId: number; planKey?: string; operatorKey?: string };
 type Props = { result: PlanResult; requested?: { key?: string; statementId?: number }; navigate: (target: IndexNavigation) => void;
@@ -41,12 +45,24 @@ function position(item: IndexProposal) {
 }
 
 function DraftControls({ item, build }: { item: IndexProposal; build: string | null }) {
-  const [draft, setDraft] = useState<Awaited<ReturnType<typeof generateIndexDraft>> | null>(null);
+  const [draft, setDraft] = useState<SchemaIndexAssessment['draft']>(null);
+  const schema = useSchema()?.active;
+  const [assessment, setAssessment] = useState<SchemaIndexAssessment>();
+  const [reviewError, setReviewError] = useState(false);
+  useEffect(() => {
+    if (!schema) return;
+    const request = new AbortController();
+    void schemaIndexRequest(schema, build, item.raw, false, request.signal).then(value => {
+      if (!request.signal.aborted) setAssessment(value);
+    }, () => { if (!request.signal.aborted) setReviewError(true); });
+    return () => request.abort();
+  }, [schema, build, item.raw]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   async function generate() {
+    if (schema && (!assessment || assessment.state !== 'bound' || assessment.holdReason)) return;
     active.current?.abort();
     const request = new AbortController();
     active.current = request;
@@ -54,10 +70,11 @@ function DraftControls({ item, build }: { item: IndexProposal; build: string | n
     setDraft(null);
     setStatus('');
     try {
-      const next = await generateIndexDraft(item.raw, build, request.signal);
+      const checked = schema ? await schemaIndexRequest(schema, build, item.raw, true, request.signal) : null;
+      const next = checked ? checked.draft : await generateIndexDraft(item.raw, build, request.signal);
       if (!request.signal.aborted) {
         setDraft(next);
-        setStatus(next.holdReason ? indexHoldLabels[next.holdReason] : 'ScriptDom 구문 검증 완료');
+        setStatus(schemaIndexHold(checked?.holdReason ?? next?.holdReason) ?? 'ScriptDom 구문 검증 완료');
       }
     } catch {
       if (!request.signal.aborted) setStatus('검토용 SQL을 가져오지 못했습니다.');
@@ -76,9 +93,10 @@ function DraftControls({ item, build }: { item: IndexProposal; build: string | n
     <h5>검토용 인덱스 SQL</h5>
     <p>대상 DB · {item.target?.[0] ?? '확인 보류'} · 실행 전에 연결 대상과 인덱스명 충돌을 확인하세요.</p>
     <p>Equality → Inequality 순으로 구성하고, 역할 안에서는 XML 기록 순서를 사용합니다. 최적 Key 순서는 미확인입니다.</p>
-    <p>기존 인덱스 정의·자료형·Key 바이트·계산 열·저장 방식·인덱스명·권한·저장 공간은 미확인입니다.</p>
+    {schema ? <IndexSchemaEvidence assessment={assessment} failed={reviewError} /> :
+      <p>기존 인덱스 정의·자료형·Key 바이트·계산 열·저장 방식·인덱스명·권한·저장 공간은 미확인입니다.</p>}
     {item.duplicates > 0 && <p>같은 역할의 확인된 중복 {item.duplicates}개는 초안에서 한 번만 사용합니다. 원본은 아래 컬럼 구성에 표시됩니다.</p>}
-    <button type="button" disabled={busy || item.hold !== null} onClick={() => void generate()}>검토용 SQL 생성</button>
+    <button type="button" disabled={busy || item.hold !== null || !!schema && (!assessment || assessment.state !== 'bound' || !!assessment.holdReason)} onClick={() => void generate()}>검토용 SQL 생성</button>
     {item.hold && <p>생성 보류 · {indexHoldLabels[item.hold]}</p>}
     <p role="status">{status}</p>
     {draft?.sql && <>
@@ -92,6 +110,7 @@ function DraftControls({ item, build }: { item: IndexProposal; build: string | n
 function ProposalDetails({ item, model, build, navigate, linked }: {
   item: IndexProposal; model: IndexAnalysis; build: string | null; navigate: Props['navigate']; linked?: PlanDiagnosticLink;
 }) {
+  const schemaRevision = useSchema()?.revision;
   const members = item.compositionKey ? model.compositions.get(item.compositionKey)?.length ?? 0 : 0;
   const access = model.accessByTarget.get(item.plan?.planKey + '/' + item.raw.review?.targetToken) ?? [];
   const [accessPage, setAccessPage] = useState(0);
@@ -120,7 +139,7 @@ function ProposalDetails({ item, model, build, navigate, linked }: {
       같은 Statement의 연결된 정적 검토 · {linked.flatMap(link => link.counts.filter(rule => relevantRules.has(rule.rule))
         .map(rule => rule.rule + ' ' + rule.count + '개')).join(' · ')} · 조건과 인덱스 효과는 별도 검증이 필요합니다.
     </p>}
-    <DraftControls item={item} build={build} />
+    <DraftControls key={schemaRevision} item={item} build={build} />
   </>;
 }
 

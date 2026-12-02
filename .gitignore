@@ -39,6 +39,8 @@ tmp/
 
 # Keep raw SQL and execution plans local. Only reviewed synthetic fixtures are allowed.
 *.sql
+!/frontend/src/schema/export-schema-metadata.sql
+*.sqlschema.json
 *.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/estimated-2012.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/runtime-2022.sqlplan

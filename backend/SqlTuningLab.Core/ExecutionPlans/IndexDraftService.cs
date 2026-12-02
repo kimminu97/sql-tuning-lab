@@ -61,9 +61,7 @@ public static class IndexDraftService
         if (eligibility.HoldReason is not null)
             return new(null, eligibility.HoldReason, keyLimit, eligibility.DuplicateColumns);
         var objectName = prepared.Target!.Value;
-        var suffix = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new { objectName.Database, objectName.Schema, objectName.Table, prepared.Keys, prepared.Includes })))[..12];
-        var name = "IX_Review_" + suffix;
+        var name = DraftName(prepared);
         var sql = "-- 검토용 인덱스 설계 초안\n-- 대상 DB, 기존 인덱스, 자료형과 권한을 확인하세요.\n-- 구문 검증만 수행했습니다.\n" +
             $"CREATE NONCLUSTERED INDEX {Quote(name)}\nON {Quote(objectName.Schema)}.{Quote(objectName.Table)}\n" +
             "(\n    " + string.Join(",\n    ", prepared.Keys.Select(Quote)) + "\n)" +
@@ -74,10 +72,18 @@ public static class IndexDraftService
             : new(null, "syntax", keyLimit, eligibility.DuplicateColumns);
     }
 
-    private sealed record Prepared(IndexDraftEligibility Eligibility,
+    internal static string DraftName(Prepared prepared)
+    {
+        var objectName = prepared.Target!.Value;
+        var suffix = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new { objectName.Database, objectName.Schema, objectName.Table, prepared.Keys, prepared.Includes })))[..12];
+        return "IX_Review_" + suffix;
+    }
+
+    internal sealed record Prepared(IndexDraftEligibility Eligibility,
         (string Database, string Schema, string Table)? Target, List<string> Keys, List<string> Includes);
 
-    private static Prepared Prepare(IndexDraftInput input, int maxKeyColumns)
+    internal static Prepared Prepare(IndexDraftInput input, int maxKeyColumns)
     {
         var target = Target(input.Database, input.Schema, input.Table);
         var keys = new List<string>();

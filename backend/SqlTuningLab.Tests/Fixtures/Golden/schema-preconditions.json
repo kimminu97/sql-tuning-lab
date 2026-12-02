@@ -1,0 +1,139 @@
+[
+  {
+    "id": "datetime2-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2026;",
+    "pattern": "year-range",
+    "code": "RequiresColumnType",
+    "state": "satisfied"
+  },
+  {
+    "id": "character-date",
+    "sql": "SELECT K FROM dbo.T WHERE YEAR(D)=2026;",
+    "pattern": "year-range",
+    "code": "RequiresColumnType",
+    "state": "not-satisfied",
+    "ddl": "USE SchemaLab; CREATE TABLE dbo.T(K int NOT NULL, D char(8) NULL);"
+  },
+  {
+    "id": "datetime-range-overflow",
+    "sql": "SELECT K FROM dbo.T WHERE CAST(D AS date)='17520101';",
+    "pattern": "cast-date",
+    "code": "RequiresValueRange",
+    "state": "not-satisfied",
+    "ddl": "USE SchemaLab; CREATE TABLE dbo.T(K int NOT NULL, D datetime NOT NULL);"
+  },
+  {
+    "id": "integer",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "satisfied"
+  },
+  {
+    "id": "character",
+    "sql": "SELECT K FROM other.T WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "not-satisfied"
+  },
+  {
+    "id": "computed",
+    "sql": "SELECT K FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "unknown",
+    "ddl": "USE SchemaLab; CREATE TABLE dbo.T(A int, K AS (A+1));"
+  },
+  {
+    "id": "conflicting-declaration",
+    "sql": "SELECT K FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "conflicting-evidence",
+    "ddl": "USE SchemaLab; CREATE TABLE dbo.T(K int); CREATE TABLE dbo.T(K varchar(20));"
+  },
+  {
+    "id": "int-list",
+    "sql": "SELECT Id FROM dbo.T WHERE K=1 OR K=2 OR K=3;",
+    "pattern": "or-in",
+    "code": "RequiresCompatibleComparison",
+    "state": "satisfied"
+  },
+  {
+    "id": "string-list",
+    "sql": "SELECT Id FROM dbo.T WHERE V='A' OR V='B' OR V='C';",
+    "pattern": "or-in",
+    "code": "RequiresCompatibleComparison",
+    "state": "unknown"
+  },
+  {
+    "id": "not-in-non-null",
+    "sql": "SELECT a.Id FROM dbo.T a WHERE a.K NOT IN (SELECT b.Id FROM dbo.U b);",
+    "pattern": "not-in-exists",
+    "code": "RequiresNonNullableOperand",
+    "state": "satisfied"
+  },
+  {
+    "id": "not-in-null-inner",
+    "sql": "SELECT a.Id FROM dbo.T a WHERE a.K NOT IN (SELECT b.K FROM dbo.U b);",
+    "pattern": "not-in-exists",
+    "code": "RequiresNonNullableOperand",
+    "state": "not-satisfied"
+  },
+  {
+    "id": "not-in-null-outer",
+    "sql": "SELECT a.Id FROM dbo.T a WHERE a.V NOT IN (SELECT b.V FROM dbo.U b);",
+    "pattern": "not-in-exists",
+    "code": "RequiresNonNullableOperand",
+    "state": "not-satisfied"
+  },
+  {
+    "id": "left-null",
+    "sql": "SELECT a.Id FROM dbo.T a LEFT JOIN dbo.U b ON b.Id=a.Id WHERE b.Id NOT IN (SELECT c.K FROM dbo.T c);",
+    "pattern": "not-in-exists",
+    "code": "RequiresNonNullableOperand",
+    "state": "not-satisfied"
+  },
+  {
+    "id": "right-null",
+    "sql": "SELECT a.Id FROM dbo.T a RIGHT JOIN dbo.U b ON b.Id=a.Id WHERE a.K NOT IN (SELECT c.Id FROM dbo.U c);",
+    "pattern": "not-in-exists",
+    "code": "RequiresNonNullableOperand",
+    "state": "not-satisfied"
+  },
+  {
+    "id": "full-null",
+    "sql": "SELECT a.Id FROM dbo.T a FULL JOIN dbo.U b ON b.Id=a.Id WHERE b.Id NOT IN (SELECT c.K FROM dbo.T c);",
+    "pattern": "not-in-exists",
+    "code": "RequiresNonNullableOperand",
+    "state": "not-satisfied"
+  },
+  {
+    "id": "apply-null",
+    "sql": "SELECT a.Id FROM dbo.T a OUTER APPLY (SELECT Id FROM dbo.U) q WHERE q.Id NOT IN (SELECT c.K FROM dbo.T c);",
+    "pattern": "not-in-exists",
+    "code": "RequiresNonNullableOperand",
+    "state": "not-satisfied"
+  },
+  {
+    "id": "nested-join",
+    "sql": "SELECT a.Id FROM dbo.T a LEFT JOIN (dbo.U b INNER JOIN dbo.T c ON b.Id=c.Id) ON b.Id=a.Id WHERE c.K NOT IN (SELECT d.Id FROM dbo.U d);",
+    "pattern": "not-in-exists",
+    "code": "RequiresNonNullableOperand",
+    "state": "not-satisfied"
+  },
+  {
+    "id": "comparison-collation",
+    "sql": "SELECT a.Id FROM dbo.T a WHERE a.V NOT IN (SELECT b.V FROM dbo.U b);",
+    "pattern": "not-in-exists",
+    "code": "RequiresCompatibleComparison",
+    "state": "unknown"
+  },
+  {
+    "id": "execution-context",
+    "sql": "SELECT Id FROM dbo.T WHERE @p IS NULL OR K=@p;",
+    "pattern": "optional-null",
+    "code": "RequiresExecutionContext",
+    "state": "unknown"
+  }
+]

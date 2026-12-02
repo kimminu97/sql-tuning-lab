@@ -1,0 +1,132 @@
+[
+  {
+    "id": "single",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "satisfied"
+  },
+  {
+    "id": "explicit-alias",
+    "sql": "SELECT a.Id FROM dbo.T a JOIN dbo.U b ON a.Id=b.Id WHERE ISNULL(a.K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "satisfied"
+  },
+  {
+    "id": "unqualified-ambiguous",
+    "sql": "SELECT a.Id FROM dbo.T a JOIN dbo.U b ON a.Id=b.Id WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "unknown"
+  },
+  {
+    "id": "missing-other-source",
+    "sql": "SELECT a.Id FROM dbo.T a JOIN dbo.NotCollected b ON a.Id=b.Id WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "unknown"
+  },
+  {
+    "id": "self-join",
+    "sql": "SELECT a.Id FROM dbo.T a JOIN dbo.T b ON a.Id=b.Id WHERE ISNULL(b.K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "satisfied"
+  },
+  {
+    "id": "duplicate-alias",
+    "sql": "SELECT x.Id FROM dbo.T x JOIN dbo.U x ON 1=1 WHERE ISNULL(x.K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "unknown"
+  },
+  {
+    "id": "correlated",
+    "sql": "SELECT a.Id FROM dbo.T a WHERE EXISTS (SELECT 1 FROM dbo.U b WHERE ISNULL(a.K,0)=0);",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "satisfied"
+  },
+  {
+    "id": "nested-shadow",
+    "sql": "SELECT a.Id FROM dbo.T a WHERE EXISTS (SELECT 1 FROM other.T a WHERE ISNULL(a.K,0)=0);",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "not-satisfied"
+  },
+  {
+    "id": "cte",
+    "sql": "WITH x AS (SELECT a.K AS K FROM dbo.T a) SELECT K FROM x WHERE ISNULL(x.K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "satisfied"
+  },
+  {
+    "id": "derived",
+    "sql": "SELECT a.K FROM (SELECT K FROM dbo.T) a WHERE ISNULL(a.K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "satisfied"
+  },
+  {
+    "id": "derived-computed",
+    "sql": "SELECT a.K FROM (SELECT K+1 AS K FROM dbo.T) a WHERE ISNULL(a.K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "unknown"
+  },
+  {
+    "id": "temp",
+    "sql": "CREATE TABLE #T(K int NOT NULL); SELECT K FROM #T WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "satisfied",
+    "scope": "local-temp"
+  },
+  {
+    "id": "table-variable",
+    "sql": "DECLARE @b TABLE (K int NULL); SELECT K FROM @b WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "satisfied",
+    "scope": "table-variable"
+  },
+  {
+    "id": "tvp",
+    "sql": "CREATE PROCEDURE dbo.P @u dbo.RowList READONLY AS SELECT K FROM @u WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "satisfied",
+    "ddl": "USE SchemaLab;\nGO\nCREATE TYPE dbo.RowList AS TABLE(K int NOT NULL);",
+    "scope": "table-parameter"
+  },
+  {
+    "id": "qualified-database",
+    "sql": "SELECT K FROM SchemaLab.dbo.T WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "satisfied"
+  },
+  {
+    "id": "unknown-database",
+    "sql": "SELECT K FROM AnotherDb.dbo.T WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "unknown"
+  },
+  {
+    "id": "case-variant",
+    "sql": "SELECT K FROM dbo.t WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "unknown"
+  },
+  {
+    "id": "default-schema",
+    "sql": "SELECT K FROM T WHERE ISNULL(K,0)=0;",
+    "pattern": "isnull-int",
+    "code": "RequiresColumnType",
+    "state": "satisfied"
+  }
+]

@@ -1,4 +1,5 @@
 
+import { summarizeSchema } from '../schema/schemaSummary';
 import { expect, test } from 'vitest';
 import { emptyMeasurements } from '../report/measurements';
 import { toHtml, toMarkdown } from '../report/reportExport';
@@ -273,4 +274,44 @@ test('exports a restored snapshot only as historical text alongside separately a
   const markdown = toMarkdown(report);
   expect(markdown).toContain('이전 분석 스냅샷');
   expect(markdown).not.toContain('https:');
+});
+
+test.each([1, 2])('redacts schema names and restores only allowlisted V%i evidence', version => {
+  const parsed = parseStatistics('SQL Server Execution Times:\nCPU time = 2 ms, elapsed time = 3 ms.');
+  const selected = { ...draft, ssms: { source: 'ssms-selected' as const, targetConfirmed: false,
+    conditions: emptyMeasurements.conditions, sides: summarizeRuns({ before: [{ id: 1, parsed,
+      timeLine: parsed.times[0].start, ioLines: new Set<number>(), confirmed: true, excluded: false }], after: [] }) } };
+  const sentinel = 'SCHEMA_PRIVATE_SOURCE';
+  const source: import('../schema/schemaModels').SchemaSnapshot = {
+    format: 'sql-tuning-lab-schema', schemaVersion: 1, capturedAt: null, sourceKind: 'catalog',
+    serverEnvironment: null, databases: [],
+    objects: [{ name: sentinel, database: null, schema: null, objectId: null, kind: 'table', state: 'provided',
+      indexes: [], constraints: [], columns: [{ name: sentinel, columnId: null,
+        type: { name: 'int', systemName: 'int', alias: false, precision: 10, scale: 0, maxLength: 4 },
+        nullable: false, identity: false, computed: true, collation: null, expression: sentinel, default: null }] }],
+    coverage: { objects: 'partial', columns: 'provided', indexes: 'missing', constraints: 'missing', accessMayBeLimited: true },
+  };
+  const schema = summarizeSchema(source,
+    { diagnostics: [], candidates: [], typedReferences: 4, bindingCounts: { bound: 5, [sentinel]: 1 } },
+    { reviewed: 2, unreviewed: 3, keyChecks: 2, relations: { exact: 1, [sentinel]: 1 } }, 5);
+  const snapshot = captureSnapshot(null, null, null, '0.1.0', createdAt, undefined, schema)!;
+  const saved = makeProject(version === 2 ? selected : draft, identity, snapshot, updatedAt);
+  expect(saved.schemaVersion).toBe(version);
+  const serialized = JSON.stringify(saved);
+  expect(serialized).not.toContain(sentinel);
+  const history = validateProject(parseProjectJson(serialized)).content.snapshot!;
+  expect(history.schema).toEqual(schema);
+  const document = buildReport({ ...draft, authoredAt: createdAt }, {
+    analysis: null, plan: null, comparison: null, schemaSummary: schema,
+    archive: { snapshot: history, needsSources: true },
+  }, draft.measurements, evaluateMeasurements(draft.measurements), 'unlinked');
+  for (const text of [toHtml(document), toMarkdown(document)]) {
+    expect(text).toContain('오프라인 스키마 분석 요약');
+    expect(text).toContain('이전 스키마 분석 요약');
+    expect(text).not.toContain(sentinel);
+  }
+  for (const invalidSchema of [{ ...schema, objects: source.objects }, { ...schema, counts: { ...schema.counts, columns: -1 } },
+    { ...schema, indexes: { ...schema.indexes, relations: { ...schema.indexes.relations, [sentinel]: 1 } } }]) {
+    expect(() => validateProject({ ...saved, content: { ...saved.content, snapshot: { ...snapshot, schema: invalidSchema } } })).toThrow();
+  }
 });

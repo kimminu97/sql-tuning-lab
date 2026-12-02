@@ -8,5 +8,6 @@
     <ProjectReference Include="../SqlTuningLab.Api/SqlTuningLab.Api.csproj" />
     <None Update="Fixtures/Showplan/*.sqlplan" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/Golden/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../frontend/src/schema/export-schema-metadata.sql" Link="Fixtures/Golden/export-schema-metadata.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

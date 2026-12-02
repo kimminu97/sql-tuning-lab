@@ -15,9 +15,12 @@ public static class ShowplanParser
     public static PlanAnalysis Parse(MemoryStream input, CancellationToken cancellationToken = default) =>
         Parse(input, cancellationToken, null);
 
+    public static PlanAnalysis ParseWithSchemaObjects(MemoryStream input, CancellationToken cancellationToken = default) =>
+        Parse(input, cancellationToken, null, schemaObjects: true);
+
     // The optional observer consumes text in-process. StatementText is never added to the response model.
     internal static PlanAnalysis Parse(MemoryStream input, CancellationToken cancellationToken,
-        Action<PlanStatement, string?, bool>? observeStatement, OperatorEvidencePool? evidence = null)
+        Action<PlanStatement, string?, bool>? observeStatement, OperatorEvidencePool? evidence = null, bool schemaObjects = false)
     {
         if (input.Length > MaxBytes) throw new PlanFormatException("파일 크기 제한을 초과했습니다.");
         if (input.Length == 0) throw new PlanFormatException("빈 파일입니다.");
@@ -71,7 +74,7 @@ public static class ShowplanParser
             if (!blocks.Any())
                 throw new PlanFormatException("Showplan의 Batch/Statements 구조를 확인하세요.");
             foreach (var block in blocks)
-                ReadBlock(block, batchAnalysis, statements, cancellationToken, observeStatement, evidence, topLevel: true);
+                ReadBlock(block, batchAnalysis, statements, cancellationToken, observeStatement, evidence, topLevel: true, schemaObjects);
         }
         if (batches.Count == 0)
             throw new PlanFormatException("Showplan의 BatchSequence/Batch 구조를 확인하세요.");
@@ -87,7 +90,7 @@ public static class ShowplanParser
     }
 
     private static void ReadBlock(XElement block, PlanBatch batch, List<PlanStatement> statements, CancellationToken token,
-        Action<PlanStatement, string?, bool>? observeStatement, OperatorEvidencePool? evidence, bool topLevel)
+        Action<PlanStatement, string?, bool>? observeStatement, OperatorEvidencePool? evidence, bool topLevel, bool schemaObjects)
     {
         foreach (var item in block.Elements())
         {
@@ -108,13 +111,13 @@ public static class ShowplanParser
             statements.Add(statement);
             batch.StatementKeys.Add(statement.StatementKey);
             observeStatement?.Invoke(statement, text, topLevel);
-            ReadStatementContents(item, statement, batch, statements, token, observeStatement, evidence);
+            ReadStatementContents(item, statement, batch, statements, token, observeStatement, evidence, schemaObjects);
         }
     }
 
     private static void ReadStatementContents(XElement parent, PlanStatement statement, PlanBatch batch,
         List<PlanStatement> statements, CancellationToken token, Action<PlanStatement, string?, bool>? observeStatement,
-        OperatorEvidencePool? evidence)
+        OperatorEvidencePool? evidence, bool schemaObjects)
     {
         foreach (var child in parent.Elements())
         {
@@ -125,10 +128,10 @@ public static class ShowplanParser
                     ReadWarnings(child, statement, null, null);
                     break;
                 case ("StmtSimple" or "Condition" or "Operation", "QueryPlan"):
-                    ReadQueryPlan(child, statement, token, evidence);
+                    ReadQueryPlan(child, statement, token, evidence, schemaObjects);
                     break;
                 case ("Then" or "Else" or "UDF" or "StoredProc", "Statements"):
-                    ReadBlock(child, batch, statements, token, observeStatement, evidence, topLevel: false);
+                    ReadBlock(child, batch, statements, token, observeStatement, evidence, topLevel: false, schemaObjects);
                     break;
                 case ("StmtCond", "Condition" or "Then" or "Else"):
                 case ("StmtCursor", "CursorPlan"):
@@ -136,14 +139,14 @@ public static class ShowplanParser
                 case ("CursorPlan" or "ReceivePlan", "Operation"):
                 case ("StmtSimple", "UDF" or "StoredProc"):
                 case ("Condition" or "Operation", "UDF"):
-                    ReadStatementContents(child, statement, batch, statements, token, observeStatement, evidence);
+                    ReadStatementContents(child, statement, batch, statements, token, observeStatement, evidence, schemaObjects);
                     break;
             }
         }
     }
 
     private static void ReadQueryPlan(XElement element, PlanStatement statement, CancellationToken token,
-        OperatorEvidencePool? evidence)
+        OperatorEvidencePool? evidence, bool schemaObjects)
     {
         var index = statement.QueryPlans.Count + 1;
         var time = element.Element(Ns + "QueryTimeStats");
@@ -167,7 +170,7 @@ public static class ShowplanParser
 
         foreach (var warnings in element.Elements(Ns + "Warnings"))
             ReadWarnings(warnings, statement, plan, null);
-        var indexEvidence = new IndexQueryEvidence();
+        var indexEvidence = new IndexQueryEvidence(schemaObjects);
         indexEvidence.ReadSuggestions(element, statement, plan, token);
         var start = statement.Operators.Count;
         foreach (var root in element.Elements(Ns + "RelOp"))

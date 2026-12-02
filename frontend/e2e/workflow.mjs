@@ -13,6 +13,7 @@ import { bottleneckComparisonWorkflow, bottleneckExportWorkflow, bottleneckRanki
 import { indexAccessWorkflow, indexComparisonWorkflow, indexDraftWorkflow, indexScaleWorkflow, indexSourceWorkflow } from './index-workflow.mjs';
 import { procedureControls, procedureFlow, procedureHierarchy, procedureLinksExports, procedureRace, procedureTemps } from './procedure-workflow.mjs';
 import { rewriteDates, rewriteExport, rewriteNullAndAntiJoin, rewriteOptional, rewriteProcedureAndPlan, rewriteStaleAndScale } from './rewrite-workflow.mjs';
+import { schemaDdl, schemaExports, schemaIndexes, schemaJson, schemaNull, schemaRace, schemaRewrite } from './schema-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -34,7 +35,7 @@ after(async () => {
   if (!stack) return;
   try {
     // This suite sends synthetic source only. Neither transfer bodies nor parse errors may be logged with it.
-    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|SYNTHETIC_PRIVATE_INDEX11|PROCEDURE_PRIVATE_|REWRITE_PRIVATE_|88776611|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
+    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|SYNTHETIC_PRIVATE_INDEX11|PROCEDURE_PRIVATE_|REWRITE_PRIVATE_|SCHEMA_PRIVATE_|88776611|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
   } finally { await stack.stop(); }
 });
 const e2e = (name, scenario, viewport) => test(name, { timeout: 60_000 }, t => withPage(stack, (page, context) =>
@@ -345,6 +346,14 @@ e2e('52 optional parameter branches preserve TOP, WHERE and ORDER BY', rewriteOp
 e2e('53 procedure review guides and existing linked plan, bottleneck, index evidence', rewriteProcedureAndPlan);
 e2e('54 safe candidate summaries in Markdown, HTML and project restoration', page => rewriteExport(stack, page));
 e2e('55 deferred rewrites, paging and stale preview invalidation', rewriteStaleAndScale, { width: 360, height: 850 });
+
+e2e('56 schema DDL, paging, filter, keyboard and catalog script', schemaDdl, { width: 360, height: 850 });
+e2e('57 catalog JSON, invalid replacement and coverage', schemaJson);
+e2e('58 rewrite prerequisites, blocked copy and editor preservation', schemaRewrite);
+e2e('59 NOT IN NULL extension and retained finding', schemaNull);
+e2e('60 confirmed Showplan objects, index layouts and draft holds', schemaIndexes);
+e2e('61 schema-safe report downloads and project restoration', page => schemaExports(stack, page));
+e2e('62 stale schema evaluation and rewrite response isolation', schemaRace);
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

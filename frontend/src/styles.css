@@ -287,3 +287,26 @@ button:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
 .rewrite-diff del { background: color-mix(in srgb, #db6060 22%, transparent); }
 .rewrite-diff ins { background: color-mix(in srgb, #2f9c6c 22%, transparent); }
 @media (max-width: 650px) { .rewrite-diff { grid-template-columns: minmax(0, 1fr); } }
+
+.schema-panel { margin-block: 1.25rem; padding: 1rem; }
+.schema-panel > summary, .schema-details > summary { cursor: pointer; color: #d8e7fb; font-weight: 600; }
+.schema-panel, .schema-requirements, .schema-index-result, .schema-details { min-width: 0; overflow-wrap: anywhere; }
+.schema-panel label { display: grid; gap: .25rem; margin-block: .5rem; }
+.schema-panel textarea, .schema-panel input, .schema-panel select {
+  min-width: 0; max-width: 100%; padding: .4rem; color: inherit; background: #111923; border: 1px solid #516070; border-radius: .35rem;
+}
+.schema-panel textarea { width: 100%; resize: vertical; }
+.schema-panel button, .schema-index-result button { padding: .35rem .65rem; border: 1px solid #516070; border-radius: .4rem; }
+.schema-panel button:disabled { opacity: .55; }
+.schema-panel p, .schema-details p, .schema-index-result p { margin-block: .4rem; }
+.schema-panel pre { overflow: auto; max-block-size: 16rem; padding: .5rem; }
+.schema-input-grid { display: grid; gap: .5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.schema-panel label.schema-check { display: flex; gap: .5rem; align-items: baseline; }
+.schema-list { list-style: none; padding-inline-start: 0; }
+.schema-list > li { margin-block: .35rem; }
+.schema-list button { white-space: normal; text-align: start; max-width: 100%; overflow-wrap: anywhere; }
+.schema-details, .schema-index-result, .schema-object, .schema-requirements { border-left: 2px solid #4d637e; padding-inline-start: .65rem; margin-block: .55rem; }
+.schema-requirements [data-schema-state="not-satisfied"] > strong, .schema-requirements [data-schema-state="conflicting-evidence"] > strong,
+.schema-panel [role="alert"], .schema-error { color: #ffaaa4; }
+.schema-requirements [data-schema-state="satisfied"] > strong { color: #95dfb0; }
+@media (max-width: 540px) { .schema-input-grid { grid-template-columns: minmax(0, 1fr); } }

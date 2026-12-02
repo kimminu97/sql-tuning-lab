@@ -91,6 +91,16 @@ npm.cmd run dev
 
 Impact는 XML 그룹의 컴파일 추정치입니다. 초안의 Key 순서는 Equality 다음 Inequality이며, 역할 안에서는 XML 순서를 따릅니다. 실제 인덱스 적합성과 성능 효과는 별도 검증이 필요합니다. [설계 및 검증 정책](docs/phase11/index-candidate-analysis-design.md) · [합성 예제](backend/SqlTuningLab.Tests/Fixtures/Showplan/index-candidates-2022.sqlplan)
 
+## 오프라인 스키마로 후보 검토
+
+1. SSMS에서 테이블 **스크립트 생성**을 열고 테이블과 기존 인덱스의 CREATE 정의를 내보냅니다. **오프라인 스키마**에서 DDL을 붙여넣거나 `.sql` 파일을 적용합니다.
+2. SQL Server 2016 이상에서는 **메타데이터 추출 SQL 복사**를 사용해 대상 DB의 카탈로그를 SSMS에서 직접 읽을 수 있습니다. 결과 JSON 전체를 UTF-8 `.sqlschema.json`으로 저장해 업로드합니다. 추출 SQL은 앱에서 실행하지 않으며 실제 SQL Server에서의 실행은 아직 검증하지 않았습니다.
+3. **대상 DB**와 **기본 스키마**를 확인합니다. SQL을 분석한 뒤 진단의 **오프라인 스키마 근거**와 **개선 SQL 검토**에서 자료형, NULL 문맥과 전제조건을 확인합니다.
+4. 같은 환경의 실행계획을 올린 경우 환경 확인란을 선택합니다. **인덱스 설계 분석**의 제안 상세에서 기존 인덱스, INCLUDE 차이와 선언 Key 바이트를 비교합니다.
+5. 프로젝트를 저장하면 스키마의 안전한 집계만 포함됩니다. 프로젝트를 다시 열어 전제조건을 평가할 때는 스키마를 다시 입력합니다.
+
+[오프라인 스키마 지원 범위와 SSMS 준비 절차](docs/phase12/schema-aware-analysis-design.md)
+
 ## 개선 SQL 후보 검토
 
 1. SQL을 분석한 뒤 진단 카드의 **개선 SQL 검토**를 펼칩니다. 생성 가능, 메타데이터 확인 필요, 구조 개선 가이드, 생성 보류 상태로 필터링할 수 있습니다.

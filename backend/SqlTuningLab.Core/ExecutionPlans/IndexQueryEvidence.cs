@@ -10,12 +10,14 @@ public sealed record MissingIndexDetails(string PlanKey, string GroupKey, string
 public sealed record IndexAccessEvidence(int? TargetToken, bool ObjectRecorded, bool IndexRecorded, bool AliasRecorded,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IndexAccessColumns? Output,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IndexAccessColumns? Residual,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IndexAccessColumns? Seek);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IndexAccessColumns? Seek,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SchemaPlanObject? SchemaObject = null);
+public sealed record SchemaPlanObject(string Database, string Schema, string Table, string? Index);
 public sealed record IndexAccessColumns(int Local, int OtherObject, int Unresolved, int Computed, bool Complex,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<int>? ProposalColumnIds);
 
-/// <summary>Relates numbers within one QueryPlan without adding access names or XML payloads to the API.</summary>
-internal sealed class IndexQueryEvidence
+/// <summary>Relates numbers within one QueryPlan. Schema object names are available only in the local opt-in analysis.</summary>
+internal sealed class IndexQueryEvidence(bool schemaObjects = false)
 {
     private static readonly XNamespace Ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
     private static readonly HashSet<string> SeekContainers = ["SeekPredicate", "SeekPredicateNew", "SeekPredicatePart", "SeekKeys",
@@ -132,8 +134,9 @@ internal sealed class IndexQueryEvidence
         foreach (var column in op.Elements(Ns + "OutputList").Elements(Ns + "ColumnReference")) Record(column, output);
         foreach (var predicate in body?.Elements(Ns + "Predicate") ?? []) ReadPredicate(predicate);
         foreach (var keys in body?.Elements(Ns + "SeekPredicates") ?? []) ReadSeek(keys);
-        return new(token, identity.HasValue, IndexDraftService.ReadIdentifier((string?)target?.Attribute("Index")) is not null,
-            alias is not null, output.Build(), residual.Build(), seek.Build());
+        var index = IndexDraftService.ReadIdentifier((string?)target?.Attribute("Index"));
+        return new(token, identity.HasValue, index is not null, alias is not null, output.Build(), residual.Build(), seek.Build(),
+            schemaObjects && identity is { } keyForSchema ? new(keyForSchema.Database, keyForSchema.Schema, keyForSchema.Table, index) : null);
 
         void ReadPredicate(XElement element, bool hasTransform = false)
         {

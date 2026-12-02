@@ -76,7 +76,8 @@ internal sealed partial class RewriteVisitor
         return new("SQL002", pattern, owner, query, edit,
             () => FormattableString.Invariant($"({Text(column)} >= '{start:yyyyMMdd}' AND {Text(column)} < '{end:yyyyMMdd}')"),
             [Binding, new("RequiresColumnType", "이번 두 경계를 표현할 수 있는 원본 형식인지 확인하세요 · " + string.Join(", ", allowed)),
-             new("RequiresValueRange", "yyyyMMdd 리터럴과 종료일 자정의 날짜 해석 및 저장 정밀도를 확인하세요.")], DateRisks);
+             new("RequiresValueRange", "yyyyMMdd 리터럴과 종료일 자정의 날짜 해석 및 저장 정밀도를 확인하세요.")], DateRisks)
+            { Operands = [column], DateStart = start, DateEnd = end };
     }
 
     private void NullReplacement(TSqlStatement owner, QuerySpecification query, BooleanComparisonExpression comparison)
@@ -95,12 +96,12 @@ internal sealed partial class RewriteVisitor
             !SimpleInteger(test, out tested) || !SimpleInteger(replacementValue, out var replaced) || replaced != tested)
             return;
         var value = tested.ToString(CultureInfo.InvariantCulture);
-        Offer(operands, new("SQL009", pattern, owner, query, comparison,
+        Offer(operands, new RewritePlan("SQL009", pattern, owner, query, comparison,
             () => $"({Text(column)} = {value} OR {Text(column)} IS NULL)",
             [Binding, new("RequiresColumnType", "이 컬럼의 실제 자료형이 int인지 확인하세요.")],
             [pattern == "isnull-int" ? "ISNULL은 첫 인자 형식을 따릅니다. 다른 자료형에서는 변환·잘림이 달라질 수 있습니다."
                 : "COALESCE는 자료형 우선순위와 인자 평가 방식의 영향을 받습니다. 이 가이드는 두 직접 인자에 한정됩니다.",
-             "NULL, 대체값과 다른 정수에서 WHERE가 선택하는 행과 오류 동작을 대조하세요."]));
+             "NULL, 대체값과 다른 정수에서 WHERE가 선택하는 행과 오류 동작을 대조하세요."]) { Operands = [column] });
     }
 
     private void AntiJoin(TSqlStatement owner, QuerySpecification outer, InPredicate original)
@@ -121,7 +122,7 @@ internal sealed partial class RewriteVisitor
             return;
         }
 
-        Offer(original, new("SQL004", "not-in-exists", owner, outer, original, () =>
+        Offer(original, new RewritePlan("SQL004", "not-in-exists", owner, outer, original, () =>
         {
             var comparison = $"{Text(right)} = {Text(left)}";
             var predicate = inner.WhereClause is { SearchCondition: var filter }
@@ -131,7 +132,7 @@ internal sealed partial class RewriteVisitor
             new("RequiresNonNullableOperand", "외부 비교 컬럼과 내부 결과가 모두 NULL을 반환하지 않는지 확인하세요. OUTER JOIN과 정의도 확인합니다."),
             new("RequiresExecutionContext", "원본의 NULL 비교 설정과 서브쿼리 필터 의미를 유지하는지 확인하세요.")],
             ["외부 NULL은 내부 집합이 비어 있을 때와 비어 있지 않을 때 동작이 다릅니다.",
-             "내부 NULL, 빈 집합, 일치·불일치, 중복 및 NULL과 값의 혼합에서 결과를 비교하세요."]));
+             "내부 NULL, 빈 집합, 일치·불일치, 중복 및 NULL과 값의 혼합에서 결과를 비교하세요."]) { Operands = [left, right] });
     }
 
     private static NamedTableReference? SingleFrom(QuerySpecification query) =>
@@ -153,7 +154,7 @@ internal sealed partial class RewriteVisitor
         value is Literal { Collation: null } or VariableReference { Collation: null } ||
         Column(value) is { } column && Qualified(column, alias);
 
-    private sealed record OptionalMatch(VariableReference Variable, BooleanComparisonExpression Filter);
+    private sealed record OptionalMatch(VariableReference Variable, BooleanComparisonExpression Filter, ColumnReferenceExpression Column);
 
     private static OptionalMatch? Optional(BooleanBinaryExpression group)
     {
@@ -165,9 +166,9 @@ internal sealed partial class RewriteVisitor
             if (nullable is not BooleanIsNullExpression { IsNot: false, Expression: VariableReference { Collation: null } tested } ||
                 filter is not BooleanComparisonExpression { ComparisonType: BooleanComparisonType.Equals } pair)
                 return null;
-            var used = pair.FirstExpression is VariableReference first && Column(pair.SecondExpression) is not null ? first :
-                pair.SecondExpression is VariableReference last && Column(pair.FirstExpression) is not null ? last : null;
-            return used is { Collation: null } && used.Name == tested.Name ? new(tested, pair) : null;
+            var (used, col) = pair.FirstExpression is VariableReference first ? (first, Column(pair.SecondExpression)) :
+                (pair.SecondExpression as VariableReference, Column(pair.FirstExpression));
+            return used is { Collation: null } && used.Name == tested.Name && col is not null ? new(tested, pair, col) : null;
         }
     }
 

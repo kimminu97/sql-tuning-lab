@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using SqlTuningLab.Core.Schema;
 
 namespace SqlTuningLab.Core.Rewrites;
 
@@ -23,6 +24,8 @@ public sealed record RewritePreview(string Validation, string? Reason, string? S
     string? OriginalSql, string? CandidateSql, string? OriginalStatement, string? CandidateStatement,
     IReadOnlyList<RewriteRequirement> Preconditions, IReadOnlyList<string> SemanticRisks)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SchemaRewriteAssessment? SchemaAssessment { get; init; }
     public string Equivalence => "unverified";
     public bool IsPerformanceMeasured => false;
 

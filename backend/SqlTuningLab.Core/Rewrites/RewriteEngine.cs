@@ -1,4 +1,5 @@
 using Microsoft.SqlServer.TransactSql.ScriptDom;
+using SqlTuningLab.Core.Schema;
 
 namespace SqlTuningLab.Core.Rewrites;
 
@@ -35,7 +36,7 @@ public static class RewriteEngine
         return results;
     }
 
-    public static RewritePreview Generate(string sql, string pattern, int start, int length)
+    public static RewritePreview Generate(string sql, string pattern, int start, int length, SchemaUse? schema = null)
     {
         if (string.IsNullOrWhiteSpace(sql) || sql.Length > SqlAnalyzer.MaxLength ||
             start < 0 || length <= 0 || start > sql.Length - length)
@@ -48,6 +49,10 @@ public static class RewriteEngine
         var plan = visitor.Selected;
         if (plan is null) return RewritePreview.Hold("stale-or-unsupported");
 
+        var assessment = schema is null ? null :
+            SchemaEvaluation.Assess(plan, SchemaBinder.Bind(sql, fragment, SchemaInput.ValidateUse(schema)), schema);
+        if (assessment?.Blocks == true)
+            return RewritePreview.Hold("schema-precondition") with { SchemaAssessment = assessment };
         var whole = Slice(sql, plan.Statement);
         var edit = Slice(sql, plan.Edit);
         var replacement = plan.Build();
@@ -59,7 +64,7 @@ public static class RewriteEngine
             return RewritePreview.Hold("validation-failed", "failed");
 
         return new("passed", null, plan.Pattern == "optional-null" ? "statement" : "expression",
-            Range(source, plan.Edit), edit, replacement, whole, after, plan.Preconditions, plan.Risks);
+            Range(source, plan.Edit), edit, replacement, whole, after, plan.Preconditions, plan.Risks) { SchemaAssessment = assessment };
     }
 
     private static bool Validate(RewritePlan plan, string after, string replacement, int expectedStart)
@@ -142,4 +147,10 @@ public static class RewriteEngine
 }
 
 internal sealed record RewritePlan(string Rule, string Pattern, TSqlStatement Statement, TSqlFragment Query,
-    TSqlFragment Edit, Func<string> Build, IReadOnlyList<RewriteRequirement> Preconditions, IReadOnlyList<string> Risks);
+    TSqlFragment Edit, Func<string> Build, IReadOnlyList<RewriteRequirement> Preconditions, IReadOnlyList<string> Risks)
+{
+    public IReadOnlyList<ColumnReferenceExpression> Operands { get; init; } = [];
+    public IReadOnlyList<ScalarExpression> Values { get; init; } = [];
+    public DateOnly? DateStart { get; init; }
+    public DateOnly? DateEnd { get; init; }
+}

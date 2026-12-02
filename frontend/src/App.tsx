@@ -14,6 +14,11 @@ import { TuningReportPanel } from './components/TuningReportPanel';
 import { type ComparisonReport, type SqlPlanLinkKind } from './report/reportSources';
 import type { LocalProject } from './project/localProject';
 import type { PlanEvidence, SideMap } from './statistics/planStatistics';
+import { SchemaContext, SinglePlanSchemaContext } from './schema/schemaContext';
+import { SchemaPanel } from './schema/SchemaPanel';
+import { evaluateSchema, readSchemaPlanObjects, summarizeSchemaIndexes } from './schema/schemaApi';
+import { summarizeSchema, type IndexSummary } from './schema/schemaSummary';
+import { assessmentKey, type PlanObjectIdentity, type SchemaUse, type SqlSchemaEvidence } from './schema/schemaModels';
 
 const initialSql = 'SELECT *\nFROM dbo.Orders;';
 type PlanDestination = 'plan' | 'bottleneck' | 'index';
@@ -40,6 +45,12 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const [planInputs, changePlanInput] = useState(0);
   const activeRequest = useRef<AbortController | null>(null);
   const activeResult = useRef<AnalysisResult | null>(null);
+  const activeSchema = useRef<SchemaUse | null>(null);
+  const [planObjects, setPlanObjects] = useState<{ upload: PlanUpload; identities: ReadonlyMap<string, PlanObjectIdentity> }>();
+  const [schema, setSchema] = useState<SchemaUse | null>(null);
+  const [schemaRevision, setSchemaRevision] = useState(0);
+  const [indexSummary, setIndexSummary] = useState<{ schema: SchemaUse; upload: PlanUpload; result: IndexSummary }>();
+  const [schemaResult, setSchemaResult] = useState<{ analysis: AnalysisResult; schema: SchemaUse; value?: SqlSchemaEvidence; error?: string }>();
   const [validations, setValidations] = useState<ReadonlyMap<string, RewritePreview['validation']>>(() => new Map());
   const editor = useRef<SqlEditorHandle>(null);
   const revision = useRef(0);
@@ -47,6 +58,54 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const rewriteSummary = useMemo(() => analysis?.rewrites
     ? summarizeRewrites(analysis.findings.length, analysis.rewrites, validations, analysis.structure?.reviews.length)
     : undefined, [analysis, validations]);
+  const updateSchema = useCallback((next: SchemaUse | null) => {
+    if (next === activeSchema.current) return;
+    activeSchema.current = next;
+    setSchema(next);
+    setSchemaRevision(previous => previous + 1);
+    setValidations(new Map());
+  }, []);
+  useEffect(() => {
+    if (!analysis || !schema) return;
+    const request = new AbortController();
+    void evaluateSchema(sql, schema, request.signal).then(value => {
+      if (!request.signal.aborted && activeSchema.current === schema && activeResult.current === analysis)
+        setSchemaResult({ analysis, schema, value });
+    }, error => {
+      if (!request.signal.aborted && activeSchema.current === schema && activeResult.current === analysis)
+        setSchemaResult({ analysis, schema, error: error instanceof Error ? error.message : '스키마 평가를 완료하지 못했습니다.' });
+    });
+    return () => request.abort();
+  }, [analysis, schema, sql]);
+  const currentSchemaResult = schemaResult?.analysis === analysis && schemaResult?.schema === schema ? schemaResult : undefined;
+  const schemaContext = useMemo(() => ({
+    active: schema, revision: schemaRevision, planBuild: upload?.result.planInformation.build ?? null, pending: !!analysis && !!schema && !currentSchemaResult,
+    diagnostics: new Map(currentSchemaResult?.value?.diagnostics.map(item => [item.findingIndex, item])),
+    candidates: new Map(currentSchemaResult?.value?.candidates.map(item => [assessmentKey(item.pattern, item.sourceStart, item.sourceLength), item])),
+  }), [analysis, currentSchemaResult, schema, schemaRevision, upload]);
+  const hasSchema = schema !== null;
+  useEffect(() => {
+    if (!hasSchema || !upload) { setPlanObjects(undefined); return; }
+    const request = new AbortController();
+    void readSchemaPlanObjects(upload.snapshot, request.signal).then(rows => {
+      if (!request.signal.aborted) setPlanObjects({ upload, identities: new Map(rows.map(row => [row.operatorKey, row.identity])) });
+    }, () => {
+      if (!request.signal.aborted) setPlanObjects({ upload, identities: new Map() });
+    });
+    return () => request.abort();
+  }, [hasSchema, upload]);
+  const missingIndexes = useMemo(() => upload?.result.statements.flatMap(statement => statement.missingIndexes) ?? [], [upload]);
+  useEffect(() => {
+    if (!schema?.planConfirmed || !upload || !missingIndexes.length) return;
+    const request = new AbortController();
+    void summarizeSchemaIndexes(schema, upload.result.planInformation.build, missingIndexes, request.signal).then(result => {
+      if (!request.signal.aborted && activeSchema.current === schema) setIndexSummary({ schema, upload, result });
+    }, () => { /* Summary retains the unreviewed count if the request fails. */ });
+    return () => request.abort();
+  }, [missingIndexes, schema, upload]);
+  const schemaSummary = useMemo(() => schema ? summarizeSchema(schema.snapshot, currentSchemaResult?.value,
+    indexSummary?.schema === schema && indexSummary.upload === upload ? indexSummary.result : undefined, missingIndexes.length) :
+    undefined, [currentSchemaResult, indexSummary, missingIndexes.length, schema, upload]);
   const structureOwners = useMemo(() => {
     const result = new Map<Finding, string>();
     if (analysis?.structure) for (const statement of analysis.structure.statements)
@@ -54,7 +113,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     return result;
   }, [analysis]);
   const reportScope = useMemo(() => ({}),
-    [sql, state.kind, analysis, upload, planInputs, comparisonReport?.scope]);
+    [sql, state.kind, analysis, upload, planInputs, comparisonReport?.scope, schema]);
   const sqlScope = useMemo(() => ({}), [sql]);
   const links = useSqlPlanLinks(sql, analysis, upload);
   const session = links.current;
@@ -91,6 +150,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   useEffect(() => () => {
     activeRequest.current?.abort();
     activeResult.current = null;
+    activeSchema.current = null;
   }, []);
 
   const changeSql = useCallback((value: string) => {
@@ -105,8 +165,9 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const changeUpload = useCallback((value: PlanUpload | null) => {
     setUpload(value);
     setOpenLink(null);
+    if (activeSchema.current?.planConfirmed) updateSchema({ ...activeSchema.current, planConfirmed: false });
     if (value === null) changePlanInput(previous => previous + 1);
-  }, []);
+  }, [updateSchema]);
   const changeComparisonInput = useCallback(() => changePlanInput(previous => previous + 1), []);
   const selectFinding = useCallback((range: SqlRange) => editor.current?.highlight(range), []);
   const clearFinding = useCallback(() => editor.current?.clearHighlight(), []);
@@ -138,16 +199,17 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   }
 
   const requestRewrite: GenerateRewrite = useCallback(async (option, signal) => {
-    if (!analysis || activeResult.current !== analysis || option.state !== 'eligible' || !option.range) return;
-    const preview = await generateRewrite(sql, option, signal);
-    if (signal.aborted || activeResult.current !== analysis) return;
+    if (!analysis || activeResult.current !== analysis || activeSchema.current !== schema ||
+        option.state !== 'eligible' || !option.range) return;
+    const preview = await generateRewrite(sql, option, signal, schema);
+    if (signal.aborted || activeResult.current !== analysis || activeSchema.current !== schema) return;
     if (preview.validation === 'passed' && (preview.range?.sourceStart !== option.range.sourceStart ||
         preview.range.sourceLength !== option.range.sourceLength ||
         sql.slice(option.range.sourceStart, option.range.sourceStart + option.range.sourceLength) !== preview.originalSql))
       return;
     setValidations(previous => new Map(previous).set(rewriteKey(option), preview.validation));
     return preview;
-  }, [analysis, sql]);
+  }, [analysis, schema, sql]);
 
   const openPlan = useCallback((sqlStatementKey: string, destination: PlanDestination = 'plan') => {
     const target = links.linkFor(sqlStatementKey).planStatementKey;
@@ -184,6 +246,8 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
         <p>SQL 문장 · {sqlStatementLabel(statement)}</p>
         <p><strong>{linkLabels[link.status]}</strong> · {describeLink(link)}</p>
         {plan && <p>실행계획 문장 · {planStatementLabel(plan)}</p>}
+        {schema && finding.ruleId === 'SQL011' && !!plan?.queryPlans?.some(query => query.queryVariantId != null) &&
+          <p>연결 문장의 QueryPlan에 변형 ID 기록이 있습니다. OPPO 적용 여부는 선택적 조건의 계획 근거로 확인하세요.</p>}
         {operator && <p>사용자가 지정한 검토 연산자 · {operator.physicalOp} · NodeId {operator.nodeId ?? '미기록'}</p>}
         {plan && <div className="rewrite-actions">
           <button type="button" onClick={() => openPlan(statement.statementKey)}>관련 실행계획 열기</button>
@@ -194,9 +258,10 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
         </div>}
       </div>
     );
-  }, [analysis, links.linkFor, openPlan, selectFinding, session, structureOwners]);
+  }, [analysis, links.linkFor, openPlan, schema, selectFinding, session, structureOwners]);
 
   return (
+    <SchemaContext.Provider value={schemaContext}>
     <main className="mx-auto max-w-[1440px] px-5 py-8 md:px-10 md:py-12">
       <header className="intro">
         <h1>SQL Tuning Lab</h1>
@@ -216,6 +281,8 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
         <AnalysisPanel state={state} onSelect={selectFinding} onClear={clearFinding}
           renderLink={session || analysis?.structure ? renderLink : undefined} generateRewrite={requestRewrite} rewriteSummary={rewriteSummary} />
       </div>
+      <SchemaPanel active={schema} update={updateSchema} hasPlan={!!upload} pending={schemaContext.pending} />
+      {currentSchemaResult?.error && <p className="schema-error" role="alert">{currentSchemaResult.error}</p>}
       {analysis?.structure && state.kind === 'result' &&
         <ProcedureStructurePanel key={state.revision} model={analysis.structure} findings={analysis.findings}
           requested={structureRequest?.analysis === analysis ? structureRequest : undefined}
@@ -225,14 +292,17 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
           links.setManual(key, target);
           setOpenLink(previous => previous?.sqlStatementKey === key ? null : previous);
         }} open={openPlan} />}
+      <SinglePlanSchemaContext.Provider value={hasSchema && planObjects && planObjects.upload === upload ? planObjects.identities : null}>
       <ExecutionPlanPanel onUpload={changeUpload} navigation={navigation} linkedDiagnostics={linkedDiagnostics}
         reviewed={navigation ? session?.reviewed.get(navigation.sqlStatementKey) : undefined}
         onReview={navigation ? review => links.markOperator(navigation.sqlStatementKey, review) : undefined} />
+      </SinglePlanSchemaContext.Provider>
       <PlanComparisonPanel onReport={setComparisonReport} onInputChange={changeComparisonInput} onEvidence={setPlanEvidence} />
       <TuningReportPanel analysis={analysis} plan={upload?.result ?? null} comparison={comparisonReport} scope={reportScope}
-        sqlPlanLinks={reportSqlPlanLinks} rewriteSummary={rewriteSummary}
-        project={project} hasSessionWork={sql !== startingSql || state.kind !== 'idle' || planInputs > 0} onOpen={openProject}
+        sqlPlanLinks={reportSqlPlanLinks} rewriteSummary={rewriteSummary} schemaSummary={schemaSummary}
+        project={project} hasSessionWork={sql !== startingSql || state.kind !== 'idle' || planInputs > 0 || !!schema} onOpen={openProject}
         planEvidence={planEvidence} sqlScope={sqlScope} />
     </main>
+    </SchemaContext.Provider>
   );
 }

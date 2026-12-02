@@ -6,6 +6,8 @@ import { noData, reportFromPlan, reportFromSql, tableBlock, textBlock, type Comp
 import { snapshotBlocks } from './snapshotReport';
 import type { RewriteSummary } from '../rewriteCandidates';
 import type { AnalysisSnapshot } from '../project/analysisSnapshot';
+import { schemaReportBlocks } from './schemaReport';
+import type { SchemaSummary } from '../schema/schemaSummary';
 import { ssmsReportBlocks } from './ssmsReport';
 import type { SsmsSummary } from '../statistics/ssmsMeasurements';
 
@@ -20,6 +22,7 @@ export type ReportSources = {
   comparison: ComparisonReport | null;
   sqlPlanLinks?: Parameters<typeof reportFromSql>[1];
   rewriteSummary?: RewriteSummary;
+  schemaSummary?: SchemaSummary;
   archive?: { snapshot: AnalysisSnapshot | null; needsSources: boolean };
 };
 
@@ -41,7 +44,7 @@ export function buildReport(draft: DraftIdentity, sources: ReportSources, measur
   const sql = reportFromSql(sources.analysis, sources.sqlPlanLinks, sources.rewriteSummary);
   const plan = reportFromPlan(sources.plan);
   const included = [sources.analysis ? 'SQL 정적 분석' : '', sources.plan ? '실행계획 파일' : '',
-    sources.comparison ? '전후 실행계획 비교' : ''].filter(Boolean);
+    sources.comparison ? '전후 실행계획 비교' : '', sources.schemaSummary ? '오프라인 스키마' : ''].filter(Boolean);
   const review = [...plan.review, ...(sources.comparison?.review ?? [])];
   const anyDifferent = conditionKeys.some(key => measurements.conditions[key] === 'different');
   const anyUnconfirmed = conditionKeys.some(key => measurements.conditions[key] === 'unconfirmed');
@@ -66,6 +69,7 @@ export function buildReport(draft: DraftIdentity, sources: ReportSources, measur
       { title: '도구가 확인한 사실 · SQL 정적 분석', blocks: sql.facts },
       { title: '도구가 확인한 사실 · 실행계획 파일', blocks: plan.facts },
       { title: '도구가 확인한 사실 · 실행계획 전후 비교', blocks: sources.comparison?.facts ?? [textBlock(noData)] },
+      ...(sources.schemaSummary ? [{ title: '오프라인 스키마 분석 요약', blocks: schemaReportBlocks(sources.schemaSummary) }] : []),
       { title: '도구가 권장하는 검토', blocks: [
         ...(sql.guidance ? [sql.guidance] : []),
         ...(review.length ? [{ kind: 'list' as const, items: review }] : []),

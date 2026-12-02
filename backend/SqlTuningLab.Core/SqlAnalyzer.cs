@@ -34,6 +34,12 @@ public static class SqlAnalyzer
     public static AnalysisResult Analyze(string sql, bool includeStructure = false, bool includeRewrites = false)
     {
         var fragment = Parse(sql, out var errors);
+        return AnalyzeParsed(sql, fragment, errors, includeStructure, includeRewrites);
+    }
+
+    internal static AnalysisResult AnalyzeParsed(string sql, TSqlFragment fragment, IList<ParseError> errors,
+        bool includeStructure = false, bool includeRewrites = false)
+    {
         if (errors.Count > 0)
         {
             // ScriptDom messages can quote user input. Return the error code and source location.

@@ -5,7 +5,7 @@ namespace SqlTuningLab.Core;
 
 internal static class SqlCandidates
 {
-    public static (FunctionCall Function, string Sql)? YearRange(BooleanComparisonExpression comparison)
+    public static (FunctionCall Function, string Sql, int Year)? YearRange(BooleanComparisonExpression comparison)
     {
         if (comparison.ComparisonType != BooleanComparisonType.Equals ||
             comparison.FirstExpression is not FunctionCall { CallTarget: null, Collation: null } function ||
@@ -21,7 +21,7 @@ internal static class SqlCandidates
 
         // The range replaces the entire comparison. Parentheses preserve its binding under NOT and OR.
         var sql = FormattableString.Invariant($"({identifier} >= '{year:0000}0101' AND {identifier} < '{year + 1:0000}0101')");
-        return (function, sql);
+        return (function, sql, year);
     }
 
     public static string? InList(IReadOnlyList<BooleanExpression> operands)

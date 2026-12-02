@@ -1,0 +1,431 @@
+{
+  "format": "sql-tuning-lab-schema",
+  "schemaVersion": 1,
+  "capturedAt": "2026-11-27T12:00:00.000Z",
+  "sourceKind": "catalog",
+  "serverEnvironment": {
+    "productVersion": "16.0.1000.6",
+    "productMajorVersion": 16,
+    "engineEdition": 3
+  },
+  "databases": [
+    {
+      "name": "SchemaLab",
+      "collation": "Latin1_General_100_CI_AS",
+      "compatibilityLevel": 160,
+      "oppo": null
+    }
+  ],
+  "objects": [
+    {
+      "database": "SchemaLab",
+      "schema": "dbo",
+      "name": "T",
+      "kind": "table",
+      "objectId": 100,
+      "columns": [
+        {
+          "name": "Id",
+          "columnId": 1,
+          "type": {
+            "name": "int",
+            "systemName": "int",
+            "alias": false,
+            "maxLength": 4,
+            "precision": 10,
+            "scale": 0
+          },
+          "nullable": false,
+          "identity": false,
+          "computed": false,
+          "collation": null,
+          "expression": null,
+          "default": null,
+          "nullEvidence": "catalog"
+        },
+        {
+          "name": "K",
+          "columnId": 2,
+          "type": {
+            "name": "int",
+            "systemName": "int",
+            "alias": false,
+            "maxLength": 4,
+            "precision": 10,
+            "scale": 0
+          },
+          "nullable": false,
+          "identity": false,
+          "computed": false,
+          "collation": null,
+          "expression": null,
+          "default": null,
+          "nullEvidence": "catalog"
+        },
+        {
+          "name": "V",
+          "columnId": 3,
+          "type": {
+            "name": "nvarchar",
+            "systemName": "nvarchar",
+            "alias": false,
+            "maxLength": 40,
+            "precision": 0,
+            "scale": 0
+          },
+          "nullable": true,
+          "identity": false,
+          "computed": false,
+          "collation": "Latin1_General_100_CI_AS",
+          "expression": null,
+          "default": null,
+          "nullEvidence": "catalog"
+        },
+        {
+          "name": "D",
+          "columnId": 4,
+          "type": {
+            "name": "datetime2",
+            "systemName": "datetime2",
+            "alias": false,
+            "maxLength": 8,
+            "precision": 27,
+            "scale": 7
+          },
+          "nullable": false,
+          "identity": false,
+          "computed": false,
+          "collation": null,
+          "expression": null,
+          "default": null,
+          "nullEvidence": "catalog"
+        },
+        {
+          "name": "Payload",
+          "columnId": 5,
+          "type": {
+            "name": "nvarchar",
+            "systemName": "nvarchar",
+            "alias": false,
+            "maxLength": -1,
+            "precision": 0,
+            "scale": 0
+          },
+          "nullable": true,
+          "identity": false,
+          "computed": false,
+          "collation": "Latin1_General_100_CI_AS",
+          "expression": null,
+          "default": null,
+          "nullEvidence": "catalog"
+        },
+        {
+          "name": "Rate",
+          "columnId": 6,
+          "type": {
+            "name": "decimal",
+            "systemName": "decimal",
+            "alias": false,
+            "maxLength": 9,
+            "precision": 12,
+            "scale": 2
+          },
+          "nullable": false,
+          "identity": false,
+          "computed": false,
+          "collation": null,
+          "expression": null,
+          "default": null,
+          "nullEvidence": "catalog"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PK_T",
+          "indexId": 1,
+          "kind": "clustered",
+          "unique": true,
+          "primaryKey": true,
+          "uniqueConstraint": false,
+          "filtered": false,
+          "filter": null,
+          "disabled": false,
+          "hypothetical": false,
+          "columns": [
+            {
+              "name": "Id",
+              "keyOrdinal": 1,
+              "descending": false,
+              "included": false
+            }
+          ]
+        },
+        {
+          "name": "IX_K_V",
+          "indexId": 2,
+          "kind": "nonclustered",
+          "unique": false,
+          "primaryKey": false,
+          "uniqueConstraint": false,
+          "filtered": false,
+          "filter": null,
+          "disabled": false,
+          "hypothetical": false,
+          "columns": [
+            {
+              "name": "K",
+              "keyOrdinal": 1,
+              "descending": false,
+              "included": false
+            },
+            {
+              "name": "V",
+              "keyOrdinal": 0,
+              "descending": null,
+              "included": true
+            }
+          ]
+        },
+        {
+          "name": "IX_K_D",
+          "indexId": 3,
+          "kind": "nonclustered",
+          "unique": false,
+          "primaryKey": false,
+          "uniqueConstraint": false,
+          "filtered": false,
+          "filter": null,
+          "disabled": false,
+          "hypothetical": false,
+          "columns": [
+            {
+              "name": "K",
+              "keyOrdinal": 1,
+              "descending": true,
+              "included": false
+            },
+            {
+              "name": "D",
+              "keyOrdinal": 0,
+              "descending": null,
+              "included": true
+            }
+          ]
+        },
+        {
+          "name": "IX_OnlyActive",
+          "indexId": 4,
+          "kind": "nonclustered",
+          "unique": false,
+          "primaryKey": false,
+          "uniqueConstraint": false,
+          "filtered": true,
+          "filter": "([K]>(0))",
+          "disabled": false,
+          "hypothetical": false,
+          "columns": [
+            {
+              "name": "K",
+              "keyOrdinal": 1,
+              "descending": false,
+              "included": false
+            }
+          ]
+        },
+        {
+          "name": "IX_Disabled",
+          "indexId": 5,
+          "kind": "nonclustered",
+          "unique": false,
+          "primaryKey": false,
+          "uniqueConstraint": false,
+          "filtered": false,
+          "filter": null,
+          "disabled": true,
+          "hypothetical": false,
+          "columns": [
+            {
+              "name": "K",
+              "keyOrdinal": 1,
+              "descending": false,
+              "included": false
+            }
+          ]
+        },
+        {
+          "name": "IX_Hypothetical",
+          "indexId": 6,
+          "kind": "nonclustered",
+          "unique": false,
+          "primaryKey": false,
+          "uniqueConstraint": false,
+          "filtered": false,
+          "filter": null,
+          "disabled": false,
+          "hypothetical": true,
+          "columns": [
+            {
+              "name": "K",
+              "keyOrdinal": 1,
+              "descending": false,
+              "included": false
+            }
+          ]
+        },
+        {
+          "name": "CS_T",
+          "indexId": 7,
+          "kind": "columnstore",
+          "unique": false,
+          "primaryKey": false,
+          "uniqueConstraint": false,
+          "filtered": false,
+          "filter": null,
+          "disabled": false,
+          "hypothetical": false,
+          "columns": [
+            {
+              "name": "V",
+              "keyOrdinal": 0,
+              "descending": null,
+              "included": false
+            }
+          ]
+        }
+      ],
+      "constraints": [
+        {
+          "name": "PK_T",
+          "kind": "primary-key",
+          "columns": [
+            "Id"
+          ],
+          "definition": null,
+          "disabled": null,
+          "notTrusted": null,
+          "indexId": 1
+        },
+        {
+          "name": "CK_T",
+          "kind": "check",
+          "columns": [],
+          "definition": "([K]>(0))",
+          "disabled": null,
+          "notTrusted": null,
+          "indexId": null
+        }
+      ],
+      "state": "provided",
+      "indexesComplete": null
+    },
+    {
+      "database": "SchemaLab",
+      "schema": "dbo",
+      "name": "U",
+      "kind": "table",
+      "objectId": 101,
+      "columns": [
+        {
+          "name": "Id",
+          "columnId": 1,
+          "type": {
+            "name": "int",
+            "systemName": "int",
+            "alias": false,
+            "maxLength": 4,
+            "precision": 10,
+            "scale": 0
+          },
+          "nullable": false,
+          "identity": false,
+          "computed": false,
+          "collation": null,
+          "expression": null,
+          "default": null,
+          "nullEvidence": "catalog"
+        },
+        {
+          "name": "K",
+          "columnId": 2,
+          "type": {
+            "name": "int",
+            "systemName": "int",
+            "alias": false,
+            "maxLength": 4,
+            "precision": 10,
+            "scale": 0
+          },
+          "nullable": true,
+          "identity": false,
+          "computed": false,
+          "collation": null,
+          "expression": null,
+          "default": null,
+          "nullEvidence": "catalog"
+        },
+        {
+          "name": "V",
+          "columnId": 3,
+          "type": {
+            "name": "nvarchar",
+            "systemName": "nvarchar",
+            "alias": false,
+            "maxLength": 40,
+            "precision": 0,
+            "scale": 0
+          },
+          "nullable": true,
+          "identity": false,
+          "computed": false,
+          "collation": "Latin1_General_100_CS_AS",
+          "expression": null,
+          "default": null,
+          "nullEvidence": "catalog"
+        }
+      ],
+      "indexes": [],
+      "constraints": [],
+      "state": "provided",
+      "indexesComplete": null
+    },
+    {
+      "database": "SchemaLab",
+      "schema": "other",
+      "name": "T",
+      "kind": "table",
+      "objectId": 102,
+      "columns": [
+        {
+          "name": "K",
+          "columnId": 1,
+          "type": {
+            "name": "varchar",
+            "systemName": "varchar",
+            "alias": false,
+            "maxLength": 20,
+            "precision": 0,
+            "scale": 0
+          },
+          "nullable": false,
+          "identity": false,
+          "computed": false,
+          "collation": "Latin1_General_100_CI_AS",
+          "expression": null,
+          "default": null,
+          "nullEvidence": "catalog"
+        }
+      ],
+      "indexes": [],
+      "constraints": [],
+      "state": "provided",
+      "indexesComplete": null
+    }
+  ],
+  "coverage": {
+    "objects": "partial",
+    "columns": "provided",
+    "indexes": "partial",
+    "constraints": "partial",
+    "accessMayBeLimited": true
+  }
+}

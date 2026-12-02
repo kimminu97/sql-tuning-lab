@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SchemaPlanEvidence } from '../schema/SchemaPlanEvidence';
 import type { PlanOperator, QueryPlan } from '../api/executionPlanApi';
 import { cardinalityHoldCodes, cardinalityHoldLabels } from '../planDiagnostics';
 
@@ -38,6 +39,7 @@ export function OperatorDetails({ op, review }: { op: PlanOperator; review?: Ope
         {op.warningKinds && <><dt>연산자 XML 경고</dt><dd>{op.warningKinds.join(', ') || '없음'}</dd></>}
         {!!op.planDiagnosticRules?.length && <><dt>계획 진단</dt><dd>{op.planDiagnosticRules.join(' · ')}</dd></>}
       </dl>
+      <SchemaPlanEvidence op={op} />
       {review && op.operatorKey && <div className="plan-link-actions">
         <button type="button" aria-pressed={review.marked === op.operatorKey}
           onClick={() => review.onMark(op.operatorKey!)}>검토 연산자로 지정</button>

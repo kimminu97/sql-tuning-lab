@@ -1,3 +1,4 @@
+import { bindingKeys, indexRelationKeys, requirementKeys, schemaCountKeys } from '../schema/schemaSummary';
 
 import { conditionKeys, metricKeys, parseMeasurement, type Measurements } from '../report/measurements';
 import { indexHoldLabels, relationshipKinds } from '../indexAnalysis';
@@ -168,12 +169,26 @@ function validateCountRows(value: unknown, names: readonly string[], keys: reado
   }
 }
 
+function validateSchemaSummary(value: unknown) {
+  const summary = shape(value, ['source', 'counts', 'bindings', 'requirements', 'indexes']);
+  enumValue(summary.source, ['ddl', 'catalog']);
+  const indexes = shape(summary.indexes, ['reviewed', 'unreviewed', 'keyChecks', 'relations']);
+  for (const key of ['reviewed', 'unreviewed', 'keyChecks']) countValue(indexes[key]);
+  if (Number(indexes.keyChecks) > Number(indexes.reviewed)) invalid();
+  for (const [group, keys] of [
+    [summary.counts, schemaCountKeys], [summary.bindings, bindingKeys], [summary.requirements, requirementKeys],
+    [indexes.relations, indexRelationKeys],
+  ] as const) for (const count of Object.values(shape(group, keys))) countValue(count);
+}
+
 function validateSnapshot(value: unknown) {
   if (value === null) return;
-  const snapshot = shape(value, ['capturedAt', 'applicationVersion', 'sql', 'plan', 'comparison']);
+  const includesSchema = Object.hasOwn(object(value), 'schema');
+  const snapshot = shape(value, ['capturedAt', 'applicationVersion', 'sql', 'plan', 'comparison', ...(includesSchema ? ['schema'] : [])]);
+  if (includesSchema) validateSchemaSummary(snapshot.schema);
   utc(snapshot.capturedAt);
   appVersion(snapshot.applicationVersion);
-  if (snapshot.sql === null && snapshot.plan === null && snapshot.comparison === null) invalid();
+  if (snapshot.sql === null && snapshot.plan === null && snapshot.comparison === null && !includesSchema) invalid();
   if (snapshot.sql !== null) {
     const summaries = ['structure', 'rewrites'].filter(key => Object.hasOwn(object(snapshot.sql), key));
     const sql = shape(snapshot.sql, ['diagnostics', ...summaries]);

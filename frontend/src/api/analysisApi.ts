@@ -1,5 +1,6 @@
 import type { RewriteOption, RewritePreview } from '../rewriteCandidates';
 import type { AnalysisResult } from '../types/analysis';
+import type { SchemaUse } from '../schema/schemaModels';
 
 export async function analyzeSql(sql: string, signal: AbortSignal): Promise<AnalysisResult> {
   let response: Response;
@@ -23,13 +24,14 @@ export async function analyzeSql(sql: string, signal: AbortSignal): Promise<Anal
   return response.json();
 }
 
-export async function generateRewrite(sql: string, option: RewriteOption, signal: AbortSignal): Promise<RewritePreview> {
+export async function generateRewrite(sql: string, option: RewriteOption, signal: AbortSignal,
+  schema?: SchemaUse | null): Promise<RewritePreview> {
   if (!option.range) throw new Error('개선 후보 범위가 없습니다.');
   const { sourceStart, sourceLength } = option.range;
   const response = await fetch('/api/analyze/rewrite', {
     method: 'POST', mode: 'same-origin', redirect: 'error',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sql, dialect: 'tsql', pattern: option.pattern, sourceStart, sourceLength }),
+    body: JSON.stringify({ sql, dialect: 'tsql', pattern: option.pattern, sourceStart, sourceLength, schema: schema ?? undefined }),
     signal,
   });
   if (!response.ok) throw new Error('개선 SQL 생성 요청을 완료하지 못했습니다.');

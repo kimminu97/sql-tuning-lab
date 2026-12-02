@@ -1,4 +1,5 @@
 import type { SqlRange } from './types/analysis';
+import type { SchemaAssessment } from './schema/schemaModels';
 
 export const rewriteStates = ['eligible', 'metadata', 'guidance', 'held'] as const;
 export type RewriteState = typeof rewriteStates[number];
@@ -42,6 +43,7 @@ export const reasonLabels: Readonly<Record<string, string>> = {
   'invalid-range': '원문 범위를 확인하지 못했습니다.',
   'source-syntax': '현재 SQL에서 구문 오류를 확인했습니다.',
   'stale-or-unsupported': '현재 SQL에서 이 위치의 후보를 다시 확인할 수 없습니다. 재분석하세요.',
+  'schema-precondition': '스키마 전제조건의 불충족 또는 충돌로 생성을 보류했습니다.',
   'validation-failed': '생성 SQL이 ScriptDom 구문 또는 AST 검증을 통과하지 못했습니다.',
   sentinel: '0 또는 빈 문자열 센티널은 NULL 기반 분기 초안 범위 밖입니다.',
 };
@@ -56,6 +58,7 @@ export type RewritePreview = {
   originalStatement: string | null; candidateStatement: string | null;
   preconditions: { code: string; status: 'unconfirmed'; description: string }[];
   semanticRisks: string[]; equivalence: 'unverified'; isPerformanceMeasured: false;
+  schemaAssessment?: SchemaAssessment;
 };
 export type GenerateRewrite = (option: RewriteOption, signal: AbortSignal) => Promise<RewritePreview | undefined>;
 export type RewriteValidations = ReadonlyMap<string, RewritePreview['validation']>;

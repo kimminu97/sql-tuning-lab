@@ -101,8 +101,12 @@ internal sealed partial class RewriteVisitor : TSqlFragmentVisitor
                     {
                         var operands = OrOperands(or);
                         if (operands.Count >= 3 && SqlCandidates.InList(operands) is { } list)
-                            Offer(or, new("SQL005", "or-in", owner, scope, or, () => list,
-                                [Binding, Comparison], ["같은 컬럼·리터럴이라도 IN 목록의 자료형과 Collation을 확인해야 합니다."]));
+                            Offer(or, new RewritePlan("SQL005", "or-in", owner, scope, or, () => list,
+                                [Binding, Comparison], ["같은 컬럼·리터럴이라도 IN 목록의 자료형과 Collation을 확인해야 합니다."])
+                            {
+                                Operands = [SqlCandidates.SimpleEquality(operands[0])!.Value.Column],
+                                Values = operands.Select(item => SqlCandidates.SimpleEquality(item)!.Value.Value).ToArray()
+                            });
                         if (select is not null && Optional(or) is { } match)
                             optional.Add((frame, or, match));
                     }
@@ -111,9 +115,13 @@ internal sealed partial class RewriteVisitor : TSqlFragmentVisitor
                     break;
                 case BooleanComparisonExpression comparison:
                     if (SqlCandidates.YearRange(comparison) is { } year)
-                        Offer(year.Function, new("SQL002", "year-range", owner, scope, comparison, () => year.Sql,
+                        Offer(year.Function, new RewritePlan("SQL002", "year-range", owner, scope, comparison, () => year.Sql,
                             [Binding, new("RequiresColumnType", "컬럼이 date, datetime 또는 datetime2이며 두 yyyyMMdd 경계를 표현할 수 있는지 확인하세요.")],
-                            DateRisks));
+                            DateRisks)
+                        {
+                            Operands = [(ColumnReferenceExpression)year.Function.Parameters[0]],
+                            DateStart = new(year.Year, 1, 1), DateEnd = new(year.Year + 1, 1, 1)
+                        });
                     if (select is not null)
                     {
                         DailyRange(owner, select, comparison);
@@ -133,11 +141,11 @@ internal sealed partial class RewriteVisitor : TSqlFragmentVisitor
                 Hold("SQL011", group, "control-context");
                 continue;
             }
-            Offer(group, new("SQL011", "optional-null", owner, select, owner,
+            Offer(group, new RewritePlan("SQL011", "optional-null", owner, select, owner,
                 () => MakeBranch(root, where, branch, group, match),
                 [Binding, Comparison, new("RequiresExecutionContext", "같은 파라미터·세션 설정과 결과 스키마가 유지되는 배치인지 확인하세요.")],
                 ["두 SELECT를 함께 유지보수해야 합니다. 컴파일 및 오류 시점과 계획 캐시는 달라질 수 있습니다.",
-                 "SQL Server 2025의 OPPO 적격성과 실제 적용 여부를 기존 실행계획으로 확인하세요."]));
+                 "SQL Server 2025의 OPPO 적격성과 실제 적용 여부를 기존 실행계획으로 확인하세요."]) { Operands = [match.Column] });
         }
     }
 
