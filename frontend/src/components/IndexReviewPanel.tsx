@@ -10,7 +10,7 @@ import { IndexSchemaEvidence, schemaIndexHold } from '../schema/SchemaPlanEviden
 import type { SchemaIndexAssessment } from '../schema/schemaModels';
 
 export type IndexNavigation = { statementId: number; planKey?: string; operatorKey?: string };
-type Props = { result: PlanResult; requested?: { key?: string; statementId?: number }; navigate: (target: IndexNavigation) => void;
+type Props = { result: PlanResult; requested?: { key?: string; proposal?: string; statementId?: number }; navigate: (target: IndexNavigation) => void;
   linkedDiagnostics?: ReadonlyMap<string, PlanDiagnosticLink> };
 const pageSize = 20;
 const roleLabels = { EQUALITY: 'Equality · 등호 Key', INEQUALITY: 'Inequality · 범위 Key', INCLUDE: 'Include · 비키 컬럼' };
@@ -44,7 +44,8 @@ function position(item: IndexProposal) {
     (item.raw.review ? ' · 제안 ' + item.raw.review.suggestionIndex : '');
 }
 
-function DraftControls({ item, build }: { item: IndexProposal; build: string | null }) {
+export function DraftControls({ item, build, onAssessment }: { item: IndexProposal; build: string | null;
+  onAssessment?: (key: string, value: SchemaIndexAssessment) => void }) {
   const [draft, setDraft] = useState<SchemaIndexAssessment['draft']>(null);
   const schema = useSchema()?.active;
   const [assessment, setAssessment] = useState<SchemaIndexAssessment>();
@@ -53,10 +54,13 @@ function DraftControls({ item, build }: { item: IndexProposal; build: string | n
     if (!schema) return;
     const request = new AbortController();
     void schemaIndexRequest(schema, build, item.raw, false, request.signal).then(value => {
-      if (!request.signal.aborted) setAssessment(value);
+      if (!request.signal.aborted) {
+        setAssessment(value);
+        onAssessment?.(item.key, value);
+      }
     }, () => { if (!request.signal.aborted) setReviewError(true); });
     return () => request.abort();
-  }, [schema, build, item.raw]);
+  }, [schema, build, item.key, item.raw, onAssessment]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const active = useRef<AbortController | null>(null);
@@ -224,10 +228,17 @@ function IndexReview({ result, requested, navigate, linkedDiagnostics }: Props) 
     setScope(requested?.statementId);
     if (requested) {
       setView(requested.key ? 'access' : 'proposals');
-      setPage(0); setTable(''); setOpened(undefined);
+      setPage(0); setTable(''); setFilter('all'); setOrder('source'); setOpened(undefined);
       heading.current?.focus();
     }
   }, [requested]);
+  useLayoutEffect(() => {
+    if (!requested?.proposal || scope !== requested.statementId) return;
+    const index = model.proposals.findIndex(item => item.key === requested.proposal);
+    if (index < 0) return;
+    setPage(Math.floor(index / pageSize));
+    setOpened(requested.proposal);
+  }, [model, requested, scope]);
   const shown = useMemo(() => {
     const rows = model.proposals.filter(item => (!table || item.targetKey === table) && (
       filter === 'all' || filter === 'lookup' && item.hasLookup || filter === 'ready' && item.hold === null ||

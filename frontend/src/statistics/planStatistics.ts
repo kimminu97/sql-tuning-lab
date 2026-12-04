@@ -12,6 +12,7 @@ export type StatisticsEvidence = {
   summary: SsmsSummary;
   runs: SideMap<RunReference[]>;
   lob: SideMap<Record<LobMetric, MetricSummary>>;
+  readAhead?: SideMap<MetricSummary>;
 };
 
 const joins = ['Inner Join', 'Left Outer Join', 'Right Outer Join', 'Full Outer Join',
@@ -174,5 +175,11 @@ export function correlate(
       after.estimatedCost < before.estimatedCost)
       observations.push('Showplan 문장 추정 비용은 감소했고 SSMS 실측 경과시간은 증가했습니다. 수집 조건과 계획을 함께 검토하세요.');
   }
-  return { plans, evidence, links, sqlScope, status, rows, observations, limitations };
+  const readAhead = evidence?.readAhead;
+  const a = readAhead?.before.median ?? null, b = readAhead?.after.median ?? null;
+  const readAheadHeld = baseHold ?? (a === null || b === null ? '한쪽 또는 양쪽 값 미기록' : null);
+  const difference = readAheadHeld ? measureDifference(null, null) : measureDifference(a, b);
+  return { plans, evidence, links, sqlScope, status, rows, observations, limitations,
+    readAhead: readAhead ? { ...readAhead, held: readAheadHeld, rate: readAheadHeld ? '보류' :
+      rateLabel({ ...difference, before: { value: a }, after: { value: b } }) } : undefined };
 }

@@ -24,7 +24,7 @@ export function RewriteDetails({ options, ruleId, generate, onLocate }: {
   </details>;
 }
 
-function RewriteCandidate({ option, ruleId, generate, onLocate }: {
+export function RewriteCandidate({ option, ruleId, generate, onLocate }: {
   option: RewriteOption; ruleId: string; generate: GenerateRewrite; onLocate: (range: SqlRange) => void;
 }) {
   const [preview, setPreview] = useState<RewritePreview>();

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import exportSql from './export-schema-metadata.sql?raw';
 import { decodeSchemaFile, existingSchemaIndexes, importSchema } from './schemaApi';
 import type { ExistingPairs, SchemaObject, SchemaType, SchemaUse } from './schemaModels';
@@ -10,9 +10,12 @@ export const typeLabel = (type?: SchemaType | null) => type?.name ? type.name +
 export const coverageLabel = (value: string) => ({ provided: '제공됨', partial: '부분 수집',
   missing: '미수집', unsupported: '지원 범위 밖', conflict: '충돌', invalid: '잘못된 기록' }[value] ?? value);
 
-export function SchemaPanel({ active, update, hasPlan, pending }: {
-  active: SchemaUse | null; update: (next: SchemaUse | null) => void; hasPlan: boolean; pending: boolean;
+export type SchemaNavigation = { index: number; column?: string };
+export function SchemaPanel({ active, update, hasPlan, pending, requested }: {
+  active: SchemaUse | null; update: (next: SchemaUse | null) => void; hasPlan: boolean; pending: boolean; requested?: SchemaNavigation;
 }) {
+  const panel = useRef<HTMLDetailsElement>(null);
+  useLayoutEffect(() => { if (requested && panel.current) panel.current.open = true; }, [requested]);
   const [catalogVersion, changeCatalogVersion] = useState(0);
   const [kind, setKind] = useState<'ddl' | 'json'>('ddl');
   const [source, setSource] = useState('');
@@ -56,7 +59,7 @@ export function SchemaPanel({ active, update, hasPlan, pending }: {
     }
   }
 
-  return <details className="panel schema-panel">
+  return <details className="panel schema-panel" ref={panel}>
     <summary>오프라인 스키마 {active && '· 적용됨'}</summary>
     <p>DDL 또는 SSMS 카탈로그 JSON으로 SQL 문맥과 인덱스 정의를 확인합니다. 스키마는 현재 탭에서만 사용합니다.</p>
     <div className="schema-input-grid">
@@ -91,18 +94,27 @@ export function SchemaPanel({ active, update, hasPlan, pending }: {
       <details className="schema-details" onToggle={event => setShowExport(event.currentTarget.open)}>
         <summary>추출 SQL 보기</summary>{showExport && <pre><code>{exportSql}</code></pre>}</details>
     </details>
-    {active && <SchemaCatalog key={catalogVersion} active={active} update={update} hasPlan={hasPlan} pending={pending} />}
+    {active && <SchemaCatalog key={catalogVersion} active={active} update={update} hasPlan={hasPlan} pending={pending} requested={requested} />}
   </details>;
 }
 
-function SchemaCatalog({ active, update, hasPlan, pending }: {
-  active: SchemaUse; update: (next: SchemaUse) => void; hasPlan: boolean; pending: boolean;
+function SchemaCatalog({ active, update, hasPlan, pending, requested }: {
+  active: SchemaUse; update: (next: SchemaUse) => void; hasPlan: boolean; pending: boolean; requested?: SchemaNavigation;
 }) {
   const { snapshot } = active;
   const [query, setQuery] = useState('');
   const [schemaFilter, setSchemaFilter] = useState('');
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<number>();
+  const [selectedColumn, setSelectedColumn] = useState<string>();
+  const selectedButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!requested || !snapshot.objects[requested.index]) return;
+    setQuery(''); setSchemaFilter(''); setPage(Math.floor(requested.index / pageSize));
+    setSelected(requested.index); setSelectedColumn(requested.column);
+    const focus = requestAnimationFrame(() => selectedButton.current?.focus());
+    return () => cancelAnimationFrame(focus);
+  }, [requested, snapshot]);
   const [databaseText, setDatabaseText] = useState(active.database ?? '');
   const { objects, schemas, columns, indexes, constraints, conflicted, incomplete } = useMemo(() => {
     const schemas = new Set<string>();
@@ -170,9 +182,9 @@ function SchemaCatalog({ active, update, hasPlan, pending }: {
     <PageControls page={shownPage} count={filtered.length} change={next => { setPage(next); setSelected(undefined); }} label="객체" />
     <ul className="schema-list" aria-label="스키마 객체">
       {filtered.slice(shownPage * pageSize, (shownPage + 1) * pageSize).map(({ object, index, label }) =>
-        <li key={index}><button type="button" aria-expanded={selected === index}
-          onClick={() => setSelected(selected === index ? undefined : index)}>{label}</button>
-          {selected === index && <ObjectDetails key={index} item={object} schema={active} index={index} />}</li>)}
+        <li key={index}><button type="button" ref={selected === index ? selectedButton : undefined} aria-expanded={selected === index}
+          onClick={() => { setSelected(selected === index ? undefined : index); setSelectedColumn(undefined); }}>{label}</button>
+          {selected === index && <ObjectDetails key={index} item={object} schema={active} index={index} column={selectedColumn} />}</li>)}
     </ul>
   </div>;
 }
@@ -187,8 +199,11 @@ export function PageControls({ page, count, change, label }: {
   </div>;
 }
 
-function PageList<T>({ title, rows, render }: { title: string; rows: readonly T[]; render: (item: T) => ReactNode }) {
-  const [page, setPage] = useState(0);
+function PageList<T>({ title, rows, render, first = 0 }: {
+  title: string; rows: readonly T[]; render: (item: T) => ReactNode; first?: number;
+}) {
+  const [page, setPage] = useState(first);
+  useLayoutEffect(() => setPage(first), [first]);
   return <>
     <PageControls page={page} count={rows.length} change={setPage} label={title} />
     <ul className="schema-list">{rows.slice(page * pageSize, (page + 1) * pageSize).map((item, index) =>
@@ -196,7 +211,7 @@ function PageList<T>({ title, rows, render }: { title: string; rows: readonly T[
   </>;
 }
 
-function ObjectDetails({ item, schema, index }: { item: SchemaObject; schema: SchemaUse; index: number }) {
+function ObjectDetails({ item, schema, index, column }: { item: SchemaObject; schema: SchemaUse; index: number; column?: string }) {
   const [showIndexes, setShowIndexes] = useState(false);
   const [showConstraints, setShowConstraints] = useState(false);
   const [compare, setCompare] = useState(false);
@@ -214,7 +229,7 @@ function ObjectDetails({ item, schema, index }: { item: SchemaObject; schema: Sc
   return <div className="schema-object">
     <p>{item.kind} · 정의 {coverageLabel(item.state)} · 기존 인덱스 기록 완전성 {yesNo(item.indexesComplete)}</p>
     <h4>컬럼</h4>
-    <PageList title="컬럼" rows={item.columns} render={column => <>
+    <PageList title="컬럼" rows={item.columns} first={Math.floor(Math.max(0, item.columns.findIndex(row => row.name === column)) / pageSize)} render={column => <>
       <strong>{column.name}</strong> · {typeLabel(column.type)} · 선언 {column.nullable == null ? 'NULL 미기록' : column.nullable ? 'NULL 허용' : 'NOT NULL'}
       {column.type.maxLength != null && ' · ' + (column.type.maxLength === -1 ? 'MAX' : column.type.maxLength + ' bytes')}
       {column.type.precision != null && ' · precision ' + column.type.precision}

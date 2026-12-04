@@ -3,6 +3,7 @@ import { metricDefinitions, metrics, reviewGroups } from '../bottleneckAnalysis'
 import { indexHoldLabels, relationshipKinds, relationshipLabels, type IndexHold } from '../indexAnalysis';
 import type { AnalysisSnapshot } from '../project/analysisSnapshot';
 import { noData, rewriteReportBlocks, structureReportBlocks, tableBlock, textBlock, type ReportBlock } from './reportSources';
+import { integratedSummaryBlocks } from '../integrated/integratedSummary';
 import { schemaReportBlocks } from './schemaReport';
 import { cardinalityHoldCodes, cardinalityHoldLabels } from '../planDiagnostics';
 
@@ -13,6 +14,7 @@ export function snapshotBlocks(snapshot: AnalysisSnapshot, needsSources: boolean
     textBlock(needsSources ? '원본 재연결 필요 · SQL과 실행계획은 새로 분석하세요.'
       : '현재 세션의 분석은 위에 별도로 표시됩니다. 원본의 동일성은 확인되지 않았습니다.'),
   ];
+  if (snapshot.integrated) blocks.push(...integratedSummaryBlocks(snapshot.integrated, true));
   if (snapshot.schema) blocks.push(...schemaReportBlocks(snapshot.schema, true));
   if (snapshot.sql) {
     blocks.push(snapshot.sql.diagnostics.length

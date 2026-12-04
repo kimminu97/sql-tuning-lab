@@ -23,6 +23,7 @@ export type ReportSources = {
   sqlPlanLinks?: Parameters<typeof reportFromSql>[1];
   rewriteSummary?: RewriteSummary;
   schemaSummary?: SchemaSummary;
+  integrated?: ReportBlock[];
   archive?: { snapshot: AnalysisSnapshot | null; needsSources: boolean };
 };
 
@@ -70,6 +71,7 @@ export function buildReport(draft: DraftIdentity, sources: ReportSources, measur
       { title: '도구가 확인한 사실 · 실행계획 파일', blocks: plan.facts },
       { title: '도구가 확인한 사실 · 실행계획 전후 비교', blocks: sources.comparison?.facts ?? [textBlock(noData)] },
       ...(sources.schemaSummary ? [{ title: '오프라인 스키마 분석 요약', blocks: schemaReportBlocks(sources.schemaSummary) }] : []),
+      ...(sources.integrated ? [{ title: '종합 튜닝 분석', blocks: sources.integrated }] : []),
       { title: '도구가 권장하는 검토', blocks: [
         ...(sql.guidance ? [sql.guidance] : []),
         ...(review.length ? [{ kind: 'list' as const, items: review }] : []),

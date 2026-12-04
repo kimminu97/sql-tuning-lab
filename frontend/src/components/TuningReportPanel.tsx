@@ -1,5 +1,5 @@
 
-import { cloneElement, useId, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
+import { cloneElement, useCallback, useId, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
 import { buildReport, linkLabels, measurementLink, type ReportDocument, type ReportSources, type ReportSsms } from '../report/reportDocument';
 import { downloadReport } from '../report/reportExport';
 import { conditionKeys, conditionLabels, emptyMeasurements, evaluateMeasurements, metricLabels, statuses,
@@ -16,6 +16,10 @@ import { correlate, makeLink, type LinkEvidence, type PlanEvidence, type PlanSta
   type StatisticsEvidence } from '../statistics/planStatistics';
 import { measurementSides, type MeasurementSide } from '../statistics/ssmsMeasurements';
 import { PlanStatisticsLinks } from './PlanStatisticsLinks';
+import type { SchemaIndexAssessment } from '../schema/schemaModels';
+import { IntegratedTuningPanel, type IntegratedControls } from '../integrated/IntegratedTuningPanel';
+import { integrateTuning, type IntegratedInput } from '../integrated/integratedAnalysis';
+import { integratedReportBlocks, summarizeIntegrated, type ProgressMap } from '../integrated/integratedSummary';
 import { correlationBlocks } from '../report/planStatisticsReport';
 
 const noPlanEvidence = { before: null, after: null };
@@ -65,9 +69,11 @@ function Field({ label, children, error }: {
 }
 
 export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, rewriteSummary, schemaSummary, scope, project = null, hasSessionWork = false, onOpen,
-  planEvidence = noPlanEvidence, sqlScope = scope }: ReportSources & {
+  planEvidence = noPlanEvidence, sqlScope = scope, integratedInput, integratedControls }: ReportSources & {
   scope: object; project?: LocalProject | null; hasSessionWork?: boolean; onOpen?: (project: LocalProject) => void;
   planEvidence?: SideMap<PlanEvidence | null>; sqlScope?: object;
+  integratedInput?: Omit<IntegratedInput, 'analysis' | 'plan' | 'comparison' | 'correlation'>;
+  integratedControls?: IntegratedControls;
 }) {
   const [initial] = useState(() => project ? restoreDraft(project) : { title: '', purpose: '', memo: '', measurements: emptyMeasurements });
   const [title, setTitle] = useState(initial.title);
@@ -95,6 +101,24 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
     });
   }, [correlation, links]);
   const [open, setOpen] = useState(false);
+  const [integratedOpen, openIntegrated] = useState(false);
+  const [progress, setProgress] = useState<ProgressMap>(() => new Map());
+  const schemaScope = integratedInput?.schemaScope;
+  const [indexReviews, setIndexReviews] = useState<{ plan: typeof plan; schema: typeof schemaScope; rows: ReadonlyMap<string, SchemaIndexAssessment> }>();
+  const currentIndexReviews = indexReviews && indexReviews.plan === plan && indexReviews.schema === schemaScope ? indexReviews.rows : undefined;
+  const indexAssessment = useCallback((key: string, value: SchemaIndexAssessment) => {
+    setIndexReviews(previous => {
+      const rows = previous && previous.plan === plan && previous.schema === schemaScope ? previous.rows : undefined;
+      return { plan, schema: schemaScope, rows: new Map(rows).set(key, value) };
+    });
+  }, [plan, schemaScope]);
+  const controls = useMemo(() => integratedControls ? { ...integratedControls, indexAssessment } : undefined, [indexAssessment, integratedControls]);
+  const input = useMemo(() => ({ ...integratedInput, analysis, plan, comparison, correlation, indexAssessments: currentIndexReviews }),
+    [analysis, comparison, correlation, currentIndexReviews, integratedInput, plan]);
+  const integrated = useMemo(() => !!integratedControls && (integratedOpen || open) ? integrateTuning(input) : null,
+    [input, !!integratedControls, integratedOpen, open]);
+  const integratedReport = useMemo(() => integrated && open && (integrated.items.length || input.schema) ?
+    integratedReportBlocks(integrated, summarizeIntegrated(integrated, progress)) : undefined, [integrated, open, input.schema, progress]);
   const [reviewed, setReviewed] = useState<ReportDocument | null>(null);
   const association = project && !linkedScope ? 'reconnect' : measurementLink(scope, linkedScope);
   const ssmsAssociation = ssmsRestored && !ssmsScope ? 'reconnect' : measurementLink(scope, ssmsScope);
@@ -108,10 +132,19 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
   const comparisonSnapshot = comparison?.snapshot ?? null;
   const currentSnapshot = useMemo(() => captureSnapshot(analysis, plan, comparisonSnapshot, applicationVersion,
     new Date().toISOString(), rewriteSummary, schemaSummary), [analysis, plan, comparisonSnapshot, rewriteSummary, schemaSummary]);
+  const statisticsSnapshot = useMemo(() => !currentSnapshot && integratedControls && correlation.evidence
+    ? captureSnapshot(null, null, null, applicationVersion, new Date().toISOString(), undefined, undefined,
+      summarizeIntegrated(integrated ?? integrateTuning(input), progress)) : null,
+    [correlation.evidence, currentSnapshot, input, integrated, integratedControls, progress]);
+  function enrichSnapshot(snapshot: NonNullable<typeof currentSnapshot>) {
+    const withPlan = plan ? withIndexSnapshot(withBottleneckSnapshot(snapshot, plan), plan) : snapshot;
+    if (!integratedControls || snapshot === past) return withPlan;
+    return { ...withPlan, integrated: summarizeIntegrated(integrated ?? integrateTuning(input), progress) };
+  }
   const report = useMemo(() => open ? buildReport({ title, purpose, memo, authoredAt }, { analysis, plan, comparison, sqlPlanLinks, rewriteSummary, schemaSummary,
-    archive: project ? { snapshot: past, needsSources } : undefined }, measurements, observed, association, representative, exportCorrelation) : null,
+    archive: project ? { snapshot: past, needsSources } : undefined, integrated: integratedReport }, measurements, observed, association, representative, exportCorrelation) : null,
   [open, title, purpose, memo, authoredAt, analysis, plan, comparison, sqlPlanLinks, rewriteSummary, schemaSummary, project, past, needsSources, measurements, observed, association, representative,
-    exportCorrelation]);
+    exportCorrelation, integratedReport]);
   const ready = reviewed === report && !observed.invalid;
 
   function setField<K extends keyof Measurements>(key: K, value: Measurements[K]) {
@@ -138,6 +171,9 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
   }
 
   return (
+    <>
+    {controls && <IntegratedTuningPanel model={integrated} active={integratedOpen} toggle={openIntegrated} progress={progress}
+      setProgress={setProgress} controls={controls} history={past?.integrated} />}
     <section className="panel tuning-report" aria-labelledby="tuning-report-heading">
       <header className="panel-header"><h2 id="tuning-report-heading">튜닝 보고서</h2></header>
       <div className="analysis-body report-body">
@@ -147,7 +183,7 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
           <Field label="별도 메모"><textarea value={memo} onChange={e => setMemo(e.target.value)} maxLength={4000} rows={2} /></Field>
         </div>
         {onOpen && <LocalProjectControls project={project} draft={{ title, purpose, memo, measurements, ssms: ssms ?? undefined }} authoredAt={authoredAt}
-          snapshot={currentSnapshot ?? past} enrichSnapshot={plan ? snapshot => withIndexSnapshot(withBottleneckSnapshot(snapshot, plan), plan) : undefined}
+          snapshot={currentSnapshot ?? statisticsSnapshot ?? past} enrichSnapshot={enrichSnapshot}
           hasSessionWork={hasSessionWork || ssmsWork} invalid={observed.invalid} onOpen={onOpen} />}
         {project && <div className="project-history">
           <p>{needsSources ? '원본 재연결 필요 · SQL을 다시 입력하고 실행계획 파일을 다시 선택하세요.'
@@ -284,5 +320,6 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
         </section>}
       </div>
     </section>
+    </>
   );
 }

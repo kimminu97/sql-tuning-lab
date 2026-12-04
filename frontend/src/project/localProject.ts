@@ -1,3 +1,4 @@
+import { integratedCountGroups } from '../integrated/integratedSummary';
 import { bindingKeys, indexRelationKeys, requirementKeys, schemaCountKeys } from '../schema/schemaSummary';
 
 import { conditionKeys, metricKeys, parseMeasurement, type Measurements } from '../report/measurements';
@@ -184,11 +185,19 @@ function validateSchemaSummary(value: unknown) {
 function validateSnapshot(value: unknown) {
   if (value === null) return;
   const includesSchema = Object.hasOwn(object(value), 'schema');
-  const snapshot = shape(value, ['capturedAt', 'applicationVersion', 'sql', 'plan', 'comparison', ...(includesSchema ? ['schema'] : [])]);
+  const includesIntegrated = Object.hasOwn(object(value), 'integrated');
+  const snapshot = shape(value, ['capturedAt', 'applicationVersion', 'sql', 'plan', 'comparison',
+    ...(includesSchema ? ['schema'] : []), ...(includesIntegrated ? ['integrated'] : [])]);
   if (includesSchema) validateSchemaSummary(snapshot.schema);
+  if (includesIntegrated) {
+    const summary = shape(snapshot.integrated, ['policy', ...Object.keys(integratedCountGroups)]);
+    if (summary.policy !== 1) invalid();
+    for (const [group, keys] of Object.entries(integratedCountGroups))
+      for (const count of Object.values(shape(summary[group], keys))) countValue(count);
+  }
   utc(snapshot.capturedAt);
   appVersion(snapshot.applicationVersion);
-  if (snapshot.sql === null && snapshot.plan === null && snapshot.comparison === null && !includesSchema) invalid();
+  if (snapshot.sql === null && snapshot.plan === null && snapshot.comparison === null && !includesSchema && !includesIntegrated) invalid();
   if (snapshot.sql !== null) {
     const summaries = ['structure', 'rewrites'].filter(key => Object.hasOwn(object(snapshot.sql), key));
     const sql = shape(snapshot.sql, ['diagnostics', ...summaries]);

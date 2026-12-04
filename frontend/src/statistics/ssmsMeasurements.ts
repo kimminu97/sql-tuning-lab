@@ -38,7 +38,7 @@ export function summarizeSamples(values: number[]): MetricSummary {
   return { n: sorted.length, median, min: sorted[0], max: sorted[sorted.length - 1] };
 }
 
-function selectedTotal(io: IoRecord[], key: 'logical' | 'physical' | LobMetric) {
+function selectedTotal(io: IoRecord[], key: 'logical' | 'physical' | 'readAhead' | LobMetric) {
   let sum = 0;
   if (!io.length) return null;
   for (const record of io) {
@@ -53,6 +53,7 @@ function selectedTotal(io: IoRecord[], key: 'logical' | 'physical' | LobMetric) 
 function summarizeSide(runs: readonly MeasurementRun[], includeLob: boolean) {
   const values = metricRecord<number[]>(() => []);
   const lob = Object.fromEntries(lobMetrics.map(key => [key, [] as number[]])) as Record<LobMetric, number[]>;
+  const readAhead: number[] = [];
   const ledger = runs.map(run => {
     const state: Selection['state'] = run.excluded ? 'excluded' : run.confirmed && run.parsed ? 'chosen' : 'pending';
     if (state !== 'chosen' || !run.parsed) return { id: run.id, state, timeLine: null, ioCount: 0 };
@@ -65,6 +66,8 @@ function summarizeSide(runs: readonly MeasurementRun[], includeLob: boolean) {
       if (total !== null) values[key].push(total);
     }
     if (includeLob) {
+      const ahead = selectedTotal(io, 'readAhead');
+      if (ahead !== null) readAhead.push(ahead);
       for (const key of lobMetrics) {
         const total = selectedTotal(io, key);
         if (total !== null) lob[key].push(total);
@@ -73,7 +76,7 @@ function summarizeSide(runs: readonly MeasurementRun[], includeLob: boolean) {
     return { id: run.id, state, timeLine: time?.start ?? null, ioCount: io.length };
   });
   const summary: SideSummary = { runs: ledger, metrics: metricRecord(metric => summarizeSamples(values[metric])) };
-  return { summary, lob };
+  return { summary, lob, readAhead: summarizeSamples(readAhead) };
 }
 
 export function summarizeRuns(runs: Record<MeasurementSide, readonly MeasurementRun[]>) {
@@ -81,8 +84,8 @@ export function summarizeRuns(runs: Record<MeasurementSide, readonly Measurement
 }
 
 export function summarizeWithLob(runs: readonly MeasurementRun[]) {
-  const { summary, lob } = summarizeSide(runs, true);
-  return { summary, lob: Object.fromEntries(lobMetrics.map(key => [key, summarizeSamples(lob[key])])) as Record<LobMetric, MetricSummary> };
+  const { summary, lob, readAhead } = summarizeSide(runs, true);
+  return { summary, readAhead, lob: Object.fromEntries(lobMetrics.map(key => [key, summarizeSamples(lob[key])])) as Record<LobMetric, MetricSummary> };
 }
 
 export function hasSideValues(side: SideSummary) {

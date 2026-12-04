@@ -91,6 +91,16 @@ npm.cmd run dev
 
 Impact는 XML 그룹의 컴파일 추정치입니다. 초안의 Key 순서는 Equality 다음 Inequality이며, 역할 안에서는 XML 순서를 따릅니다. 실제 인덱스 적합성과 성능 효과는 별도 검증이 필요합니다. [설계 및 검증 정책](docs/phase11/index-candidate-analysis-design.md) · [합성 예제](backend/SqlTuningLab.Tests/Fixtures/Showplan/index-candidates-2022.sqlplan)
 
+## 종합 튜닝 분석
+
+1. **SQL 분석**, **실행계획 파일 분석**, **오프라인 스키마**에서 확인할 자료를 입력합니다. 실제 IO/TIME을 비교할 때는 **실측 성능 분석**에 SSMS 메시지를 회차별로 입력하고 비교 범위를 확인합니다.
+2. **종합 튜닝 분석**을 펼치고 자료 현황, 선행 확인, 경고, 지표와 검토 항목을 확인합니다. 문장과 지표를 고르면 같은 QueryPlan 안의 순위를 볼 수 있습니다.
+3. 검토 상세에서 원문 위치, 계획 연산자, 스키마, 인덱스 근거를 엽니다. **개선 행동과 검증 계획**에서 전제조건과 위험을 확인하고 제공되는 SQL 또는 인덱스 초안을 검토합니다.
+4. 데이터와 파라미터를 맞춘 뒤 결과 동등성, 실행계획과 STATISTICS IO/TIME을 SSMS에서 따로 확인합니다. 검토 진행은 사용자 기록으로 남기고 CPU·경과시간·읽기 변화는 각각 확인합니다.
+5. **튜닝 보고서**에서 Markdown·HTML로 내려받거나 프로젝트 JSON으로 안전한 집계를 저장합니다. 복원 후 현재 분석에 쓰려면 원본 자료를 다시 입력해야 합니다.
+
+[종합 분석 설계와 검증 범위](docs/phase13/integrated-tuning-analysis-design.md)
+
 ## 오프라인 스키마로 후보 검토
 
 1. SSMS에서 테이블 **스크립트 생성**을 열고 테이블과 기존 인덱스의 CREATE 정의를 내보냅니다. **오프라인 스키마**에서 DDL을 붙여넣거나 `.sql` 파일을 적용합니다.

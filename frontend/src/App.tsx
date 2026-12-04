@@ -1,4 +1,4 @@
-import { ExecutionPlanPanel } from './components/ExecutionPlanPanel';
+import { ExecutionPlanPanel, type PlanNavigation } from './components/ExecutionPlanPanel';
 import type { PlanDiagnosticLink } from './components/BottleneckPanel';
 import { PlanComparisonPanel } from './components/PlanComparisonPanel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,10 +15,12 @@ import { type ComparisonReport, type SqlPlanLinkKind } from './report/reportSour
 import type { LocalProject } from './project/localProject';
 import type { PlanEvidence, SideMap } from './statistics/planStatistics';
 import { SchemaContext, SinglePlanSchemaContext } from './schema/schemaContext';
-import { SchemaPanel } from './schema/SchemaPanel';
+import { SchemaPanel, type SchemaNavigation } from './schema/SchemaPanel';
 import { evaluateSchema, readSchemaPlanObjects, summarizeSchemaIndexes } from './schema/schemaApi';
 import { summarizeSchema, type IndexSummary } from './schema/schemaSummary';
 import { assessmentKey, type PlanObjectIdentity, type SchemaUse, type SqlSchemaEvidence } from './schema/schemaModels';
+
+import type { IntegratedInput, Navigation } from './integrated/integratedAnalysis';
 
 const initialSql = 'SELECT *\nFROM dbo.Orders;';
 type PlanDestination = 'plan' | 'bottleneck' | 'index';
@@ -38,6 +40,8 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const [sql, setSql] = useState(startingSql);
   const [state, setState] = useState<AnalysisState>({ kind: 'idle' });
   const [upload, setUpload] = useState<PlanUpload | null>(null);
+  const [integratedPlanRequest, setIntegratedPlanRequest] = useState<{ upload: PlanUpload; target: PlanNavigation }>();
+  const [integratedSchemaRequest, setIntegratedSchemaRequest] = useState<{ schema: SchemaUse; target: SchemaNavigation }>();
   const [openLink, setOpenLink] = useState<OpenLink | null>(null);
   const [structureRequest, setStructureRequest] = useState<{ key: string; analysis: AnalysisResult }>();
   const [comparisonReport, setComparisonReport] = useState<ComparisonReport | null>(null);
@@ -125,6 +129,15 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     for (const key of session.manual.keys()) connected.set(key, 'manual');
     return connected;
   }, [session]);
+  const integratedLinks = useMemo(() => {
+    const result = new Map<string, { statement: string; kind: SqlPlanLinkKind }>();
+    if (session) {
+      for (const [key, match] of session.automatic)
+        if (match.status === 'automatic' && match.planStatementKey) result.set(key, { statement: match.planStatementKey, kind: 'automatic' });
+      for (const [key, statement] of session.manual) result.set(key, { statement, kind: 'manual' });
+    }
+    return result;
+  }, [session?.automatic, session?.manual]);
   const linkedDiagnostics = useMemo(() => {
     if (!session) return undefined;
     const counts = new Map<string, Map<string, number>>();
@@ -165,6 +178,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const changeUpload = useCallback((value: PlanUpload | null) => {
     setUpload(value);
     setOpenLink(null);
+    setIntegratedPlanRequest(undefined);
     if (activeSchema.current?.planConfirmed) updateSchema({ ...activeSchema.current, planConfirmed: false });
     if (value === null) changePlanInput(previous => previous + 1);
   }, [updateSchema]);
@@ -214,9 +228,43 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   const openPlan = useCallback((sqlStatementKey: string, destination: PlanDestination = 'plan') => {
     const target = links.linkFor(sqlStatementKey).planStatementKey;
     if (!session || !target) return;
+    setIntegratedPlanRequest(undefined);
     setOpenLink({ analysis: session.analysis, upload: session.upload, sqlStatementKey, planStatementKey: target, destination });
     document.getElementById('plan-heading')?.focus();
   }, [links.linkFor, session]);
+
+  const navigateIntegrated = useCallback((target: Navigation) => {
+    if (target.kind === 'sql') { selectFinding(target.range); return; }
+    if (target.kind === 'structure') {
+      if (analysis && analysis.structure?.statements.some(item => item.key === target.key)) {
+        setStructureRequest({ key: target.key, analysis });
+        document.getElementById('procedure-heading')?.focus();
+      }
+      return;
+    }
+    if (target.kind === 'plan') {
+      if (!upload || !upload.result.statements.some(row => row.statementKey === target.statement)) return;
+      setOpenLink(null);
+      setIntegratedPlanRequest({ upload, target: { planStatementKey: target.statement, plan: target.plan,
+        operator: target.operator, proposal: target.proposal, destination: target.proposal ? 'index' : 'plan' } });
+      document.getElementById('plan-heading')?.focus();
+      return;
+    }
+    if (target.kind === 'schema' && schema) {
+      setIntegratedSchemaRequest({ schema, target: { index: target.index, column: target.column } });
+      return;
+    }
+    document.getElementById(target.kind === 'comparison' ? 'comparison-heading' : 'ssms-heading')?.focus();
+  }, [analysis, schema, selectFinding, upload]);
+  const integratedInput = useMemo(() => ({
+    links: integratedLinks, assessments: schemaContext.candidates, schemaDiagnostics: schemaContext.diagnostics,
+    validations, schema: !!schema, schemaScope: schema, schemaPending: schemaContext.pending, environment: schema?.planConfirmed,
+    sqlStatus: state.kind === 'loading' ? 'waiting' : state.kind === 'error' || state.kind === 'result' && !analysis ? 'partial' :
+      state.kind === 'idle' && sql !== startingSql ? 'invalidated' : undefined,
+  }) satisfies Omit<IntegratedInput, 'analysis' | 'plan' | 'comparison' | 'correlation'>,
+  [analysis, integratedLinks, schema, schemaContext, sql, startingSql, state.kind, validations]);
+  const integratedControls = useMemo(() => ({ generate: requestRewrite, locate: selectFinding, navigate: navigateIntegrated }),
+    [navigateIntegrated, requestRewrite, selectFinding]);
 
   const matchingPlan = useCallback((key: string) => {
     if (!session) return undefined;
@@ -281,7 +329,8 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
         <AnalysisPanel state={state} onSelect={selectFinding} onClear={clearFinding}
           renderLink={session || analysis?.structure ? renderLink : undefined} generateRewrite={requestRewrite} rewriteSummary={rewriteSummary} />
       </div>
-      <SchemaPanel active={schema} update={updateSchema} hasPlan={!!upload} pending={schemaContext.pending} />
+      <SchemaPanel active={schema} update={updateSchema} hasPlan={!!upload} pending={schemaContext.pending}
+        requested={integratedSchemaRequest && integratedSchemaRequest.schema === schema ? integratedSchemaRequest.target : undefined} />
       {currentSchemaResult?.error && <p className="schema-error" role="alert">{currentSchemaResult.error}</p>}
       {analysis?.structure && state.kind === 'result' &&
         <ProcedureStructurePanel key={state.revision} model={analysis.structure} findings={analysis.findings}
@@ -293,7 +342,8 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
           setOpenLink(previous => previous?.sqlStatementKey === key ? null : previous);
         }} open={openPlan} />}
       <SinglePlanSchemaContext.Provider value={hasSchema && planObjects && planObjects.upload === upload ? planObjects.identities : null}>
-      <ExecutionPlanPanel onUpload={changeUpload} navigation={navigation} linkedDiagnostics={linkedDiagnostics}
+      <ExecutionPlanPanel onUpload={changeUpload}
+        navigation={integratedPlanRequest && integratedPlanRequest.upload === upload ? integratedPlanRequest.target : navigation} linkedDiagnostics={linkedDiagnostics}
         reviewed={navigation ? session?.reviewed.get(navigation.sqlStatementKey) : undefined}
         onReview={navigation ? review => links.markOperator(navigation.sqlStatementKey, review) : undefined} />
       </SinglePlanSchemaContext.Provider>
@@ -301,7 +351,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
       <TuningReportPanel analysis={analysis} plan={upload?.result ?? null} comparison={comparisonReport} scope={reportScope}
         sqlPlanLinks={reportSqlPlanLinks} rewriteSummary={rewriteSummary} schemaSummary={schemaSummary}
         project={project} hasSessionWork={sql !== startingSql || state.kind !== 'idle' || planInputs > 0 || !!schema} onOpen={openProject}
-        planEvidence={planEvidence} sqlScope={sqlScope} />
+        planEvidence={planEvidence} sqlScope={sqlScope} integratedInput={integratedInput} integratedControls={integratedControls} />
     </main>
     </SchemaContext.Provider>
   );

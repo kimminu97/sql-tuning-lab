@@ -1,0 +1,111 @@
+[
+  {
+    "case": "one-lookup-three-views",
+    "input": "lookup",
+    "Expected": {
+      "plan": 1,
+      "lookups": 1,
+      "sourceViews": 3
+    }
+  },
+  {
+    "case": "same-node-id-other-query",
+    "input": "two-plans",
+    "Expected": {
+      "plan": 2,
+      "lookups": 2,
+      "sourceViews": 3
+    }
+  },
+  {
+    "case": "int-conflicts-with-varchar",
+    "input": "wrong-type",
+    "Expected": {
+      "state": "blocked",
+      "priority": "prerequisite"
+    }
+  },
+  {
+    "case": "missing-schema",
+    "input": "unknown-type",
+    "Expected": {
+      "state": "conditional",
+      "priority": "structure"
+    }
+  },
+  {
+    "case": "bound-metadata",
+    "input": "known-type",
+    "Expected": {
+      "state": "supported",
+      "priority": "structure"
+    }
+  },
+  {
+    "case": "provider-conflict",
+    "input": "conflict",
+    "Expected": {
+      "state": "blocked",
+      "priority": "prerequisite"
+    }
+  },
+  {
+    "case": "outer-join-null-extension",
+    "input": "nullable",
+    "Expected": {
+      "state": "guide",
+      "priority": "prerequisite"
+    }
+  },
+  {
+    "case": "range-overlap",
+    "input": "overlap",
+    "Expected": {
+      "state": "conditional",
+      "priority": "structure",
+      "relation": "overlap"
+    }
+  },
+  {
+    "case": "date-and-missing-index",
+    "input": "associated",
+    "Expected": {
+      "state": "conditional",
+      "priority": "structure",
+      "relation": "recheck-plan"
+    }
+  },
+  {
+    "case": "remove-association-keeps-both",
+    "input": "unassociated",
+    "Expected": {
+      "state": "conditional",
+      "priority": "structure"
+    }
+  },
+  {
+    "case": "join-conversion-not-expression",
+    "input": "convert",
+    "Expected": {
+      "state": "guide",
+      "priority": "structure",
+      "relation": "same-statement"
+    }
+  },
+  {
+    "case": "different-database-no-inferred-association",
+    "input": "otherdb",
+    "Expected": {
+      "state": "conditional",
+      "priority": "structure"
+    }
+  },
+  {
+    "case": "recognized-index-conflict",
+    "input": "index-conflict",
+    "Expected": {
+      "state": "blocked",
+      "priority": "prerequisite"
+    }
+  }
+]

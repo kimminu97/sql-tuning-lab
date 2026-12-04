@@ -214,7 +214,7 @@ export function SsmsStatisticsPanel({ conditions, onAdopt, onInvalidate, onWork,
   }, [runs, sides]);
   useLayoutEffect(() => {
     onEvidence?.(runs.before.length || runs.after.length ? { summary, runs: references,
-      lob: { before: before.lob, after: after.lob } } : null);
+      lob: { before: before.lob, after: after.lob }, readAhead: { before: before.readAhead, after: after.readAhead } } : null);
   }, [onEvidence, summary, references, runs.before.length, runs.after.length, before, after]);
   const hasValues = hasSsmsValues(sides);
   const hasBothSides = measurementSides.every(side => hasSideValues(sides[side]));

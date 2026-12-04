@@ -14,6 +14,7 @@ import { indexAccessWorkflow, indexComparisonWorkflow, indexDraftWorkflow, index
 import { procedureControls, procedureFlow, procedureHierarchy, procedureLinksExports, procedureRace, procedureTemps } from './procedure-workflow.mjs';
 import { rewriteDates, rewriteExport, rewriteNullAndAntiJoin, rewriteOptional, rewriteProcedureAndPlan, rewriteStaleAndScale } from './rewrite-workflow.mjs';
 import { schemaDdl, schemaExports, schemaIndexes, schemaJson, schemaNull, schemaRace, schemaRewrite } from './schema-workflow.mjs';
+import { integratedBlocked, integratedExport, integratedIndex, integratedMeasurements, integratedOverview, integratedRewrite, integratedScope } from './integrated-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -35,7 +36,7 @@ after(async () => {
   if (!stack) return;
   try {
     // This suite sends synthetic source only. Neither transfer bodies nor parse errors may be logged with it.
-    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|SYNTHETIC_PRIVATE_INDEX11|PROCEDURE_PRIVATE_|REWRITE_PRIVATE_|SCHEMA_PRIVATE_|88776611|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
+    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|SYNTHETIC_PRIVATE_INDEX11|PROCEDURE_PRIVATE_|REWRITE_PRIVATE_|SCHEMA_PRIVATE_|INTEGRATED_PRIVATE_|88776611|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
   } finally { await stack.stop(); }
 });
 const e2e = (name, scenario, viewport) => test(name, { timeout: 60_000 }, t => withPage(stack, (page, context) =>
@@ -354,6 +355,14 @@ e2e('59 NOT IN NULL extension and retained finding', schemaNull);
 e2e('60 confirmed Showplan objects, index layouts and draft holds', schemaIndexes);
 e2e('61 schema-safe report downloads and project restoration', page => schemaExports(stack, page));
 e2e('62 stale schema evaluation and rewrite response isolation', schemaRace);
+
+e2e('63 integrated coverage, schema navigation and SQL location', integratedOverview, { width: 360, height: 850 });
+e2e('64 integrated rewrite, AST, diff and clipboard', integratedRewrite);
+e2e('65 integrated lookup, scoped graph, index extension and draft', integratedIndex);
+e2e('66 integrated schema block, delayed response and review status', integratedBlocked);
+e2e('67 integrated statement link removal and independent index evidence', integratedScope);
+e2e('68 integrated compared plans, SSMS and metric directions', integratedMeasurements);
+e2e('69 integrated pagination, safe reports and project restore', page => integratedExport(stack, page));
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

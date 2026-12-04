@@ -11,7 +11,8 @@ import type { PlanUpload, ReviewedOperator } from '../useSqlPlanLinks';
 const runtimeLabels = { present: '런타임 카운터 포함', absent: '런타임 정보 없음', unknown: '계획 구분 불가' };
 const pageSize = 50;
 type ViewMode = 'list' | 'tree' | 'graph';
-type PlanNavigation = { planStatementKey: string; destination?: 'plan' | 'bottleneck' | 'index' };
+export type PlanNavigation = { planStatementKey: string; destination?: 'plan' | 'bottleneck' | 'index';
+  plan?: string; operator?: string; proposal?: string };
 type PlanTarget = { planKey?: string | null; operatorKey?: string | null };
 type LinkedDiagnostics = ReadonlyMap<string, PlanDiagnosticLink>;
 type ReviewProps = { reviewed?: ReviewedOperator; onReview?: (review: ReviewedOperator) => void };
@@ -140,7 +141,7 @@ function PlanSummary({ result, navigation, reviewed, onReview, linkedDiagnostics
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<ViewMode>('list');
   const [target, setTarget] = useState<PlanTarget | null>(null);
-  const [indexRequest, setIndexRequest] = useState<{ key?: string; statementId?: number }>();
+  const [indexRequest, setIndexRequest] = useState<{ key?: string; proposal?: string; statementId?: number }>();
   const statementPicker = useRef<HTMLSelectElement>(null);
   const statement = result.statements[selected];
   const info = result.planInformation;
@@ -153,8 +154,11 @@ function PlanSummary({ result, navigation, reviewed, onReview, linkedDiagnostics
     if (index >= 0) {
       setSelected(index);
       setMode(navigation.destination && navigation.destination !== 'plan' ? 'list' : 'graph');
-      setTarget(null);
-      if (navigation.destination === 'index') setIndexRequest({ statementId: result.statements[index].id });
+      const statement = result.statements[index];
+      const query = statement.queryPlans?.find(row => row.planKey === navigation.plan);
+      setTarget(query ? { planKey: query.planKey,
+        operatorKey: navigation.operator && query.operatorKeys.includes(navigation.operator) ? navigation.operator : undefined } : null);
+      if (navigation.destination === 'index') setIndexRequest({ statementId: statement.id, proposal: navigation.proposal });
       else setIndexRequest(previous => previous?.statementId === undefined ? previous : undefined);
     }
   }, [navigation, result]);
