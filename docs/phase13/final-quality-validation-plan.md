@@ -1,0 +1,122 @@
+# Phase 13-B 최종 품질 검증 계획
+
+## 기준점과 범위
+
+Phase 13-A 기준점은 `2994e839a462e21d9f3f1309425e48855ceba6d9`이며 로컬 `main`에 fast-forward로 반영했다. 부모는 Phase 12-B의 `e955d31`이다. 13-A의 24개 파일, 독립 Fixture, 기존 검증 로그와 집중 회귀를 대조했다. 스테이징 검사에서 발견한 신규 테스트 파일 끝 빈 줄 한 줄을 제거한 뒤 기준점을 확정했다. 13-B-1 조사 문서는 별도 `codex/phase-13-b-1` 작업 트리에 둔다.
+
+최종 검증은 SQL001~011, PLAN001~006, 개선 초안, 오프라인 스키마·자료형·객체 바인딩·NULL, 인덱스, 프로시저, 종합 분석, 전후 계획·SSMS 비교, 저장·보고서, 성능·반복 사용, 로컬 보안, Windows 배포를 포함한다. 각 단계는 관측 결과, 수기 기대값과 보류 사유를 함께 기록한다. 증거가 부족한 항목은 [결함 및 검증 백로그](final-quality-backlog.md)에 남긴다.
+
+## 개발 환경
+
+| 항목 | 확인 값 |
+| --- | --- |
+| OS 및 실행 셸 | Windows x64 빌드 26200, PowerShell 7.6.9 |
+| Git | 2.53.0.windows.3 |
+| .NET SDK / ASP.NET Core | 10.0.404 / 10.0.15, 전체 프로젝트 `net10.0` |
+| SQL 파서 | ScriptDom 170.128.0, `TSql160Parser`, 기본 인용 식별자 설정 true |
+| 주 검증 Node / npm | 24.22.3 / 11.6.2. npm은 세션 PATH에 없어 로컬 `npm-cli.js`로 실행했다. |
+| Chrome / Playwright | 158.0.8127.91 / playwright-core 1.65.1 |
+| 프런트엔드 | React 19.2.4, TypeScript 5.9.3, Vite 8.3.8, Vitest 4.1.12, jsdom 29.1.1 |
+
+README의 개발 기준은 Node 24다. 조사한 트리에서 앱의 `engines`, `.nvmrc`, `.node-version` 및 `global.json`을 찾지 못했다. 잠금 파일의 개별 의존성 계약은 Vite가 `^20.19.0 || >=22.12.0`, jsdom이 `^20.19.0 || ^22.13.0 || >=24.0.0`이다. Node 20 전체의 호환성을 추론하지 않는다. 패키징은 `scripts/build-windows.ps1`의 `npm ci`와 프런트엔드 빌드, 자체 포함 `win-x64` 게시, 화면 자산 점검 순서다. [README](../../README.md) · [패키징 스크립트](../../scripts/build-windows.ps1)
+
+Phase 13-A에서 Node 20.20.2의 Windows 호스트 04번은 `execFile`의 7초 한도에서 종료 코드 1을 수집하지 못했다. Node 24.22.3으로 바꿔 4개가 모두 통과했다. 13-B-1에서 기존 13-A EXE를 같은 경로 조건으로 `wwwroot`만 빼 복제한 뒤 `--no-browser`와 7초 제한으로 직접 교차 실행했다. Node 20.13.1은 131~312ms, Node 24.22.3은 127~129ms였고, 각 3회 모두 코드 1과 안내를 반환했으며 리스너를 열지 않았다. 이전 버전과 전체 테스트 하네스 조건은 이번에 재현하지 않았다. 원인 및 장시간 재발 여부는 B1-06에 남긴다.
+
+## 테스트 기준과 이번 실행
+
+| 검사 | Phase 13-A 기존 기록 | 13-B-1 현재 실행 |
+| --- | ---: | --- |
+| xUnit | 715 | 스키마·개선 초안·의미 회귀 177 통과 |
+| Vitest | 271 | 통합·초안·App·프로젝트·보고서 81 통과 |
+| 실제 Chrome E2E | 69 | 전체 미실행. 별도 재연결·관계 표시 조사 2건에서 결함 재현 |
+| Windows 로컬 호스트 | 4 | 전체 미실행. 누락 자산 직접 프로브 6회는 정상 종료 |
+| 고유 테스트 합계 | 1,059 | 집중 회귀 258 통과 |
+
+작업 트리 루트에서 `dotnet build backend/SqlTuningLab.sln --no-restore --nologo`를 실행해 오류·경고 0건을 확인했다. 같은 위치에서 아래 백엔드 필터를 사용했다. 프런트엔드는 `frontend`에서 아래 스크립트를 실행했다. npm 바이너리가 없는 환경에서는 Node로 프로젝트 도구 디렉터리의 npm CLI를 호출했다.
+
+```powershell
+dotnet test backend/SqlTuningLab.Tests/SqlTuningLab.Tests.csproj --no-build --no-restore --nologo --filter 'FullyQualifiedName~RewriteCandidateTests|FullyQualifiedName~RewriteSemanticsTests|FullyQualifiedName~SchemaAnalysisTests'
+npm run typecheck
+npm run test -- src/integrated/integratedAnalysis.test.ts src/rewriteCandidates.test.ts src/App.test.tsx src/project/localProject.test.ts src/components/TuningReportPanel.test.tsx
+```
+
+집중 테스트의 실패·건너뜀·취소·시간 초과는 0건이다. 브라우저·모델 조사 프로브와 Windows 직접 실행은 고유 회귀 테스트 집계에 더하지 않았다. 이번에는 전체 1,059개, 프런트엔드 배포 빌드, 전체 Chrome·Windows 패키지 회귀 및 성능 재측정을 수행하지 않았다.
+
+## 독립 Golden 검증 현황
+
+표의 표본은 입력 또는 명시한 판정 단위다. 동일 파일이 여러 분석기를 검증하는 경우 표본을 합산하지 않는다. 수기 토큰·범위·정답, 독립 XPath 결과와 제품의 동작을 고정한 회귀 검사는 용도가 다르다. 테스트 파일에서 기대값 출처가 확인되지 않으면 독립 정확도 분모에서 제외한다. 이번 조사에서는 정확도를 새로 산출하지 않았다.
+
+| 영역 | 독립 표본과 기대값 출처 | 주요 대조 및 검증 공백 |
+| --- | --- | --- |
+| SQL001~008 | `static-sql.json` 단독 29개·혼합 1개. 수기 판정과 목표 토큰의 UTF-16 범위 | EXISTS, COUNT, JOIN 범위, 주석·리터럴, LIKE·ESCAPE, OR 분기. 동적 구문, 중첩 CTE·상관 범위 보강 |
+| SQL009~011 | `search-predicates.json` 단독 38개·혼합 1개. 수기 패턴·토큰·출현 순서 | NULL·컬럼 연산·선택 조건의 양성·음성·미지원. 사용자 함수·괄호 혼합·범위와 토큰 줄바꿈 보강 |
+| PLAN001~003 | 공개 10개 및 합성 2개의 독립 XPath. 공개 입력에서 15 Statement·13 QueryPlan·108 RelOp·133 작업자 기록 | Convert·Spill 및 행 수 경계, 0·누락·보류. 17.x의 새 XSD 및 수집 조건, 병렬 비교 분모 보강 |
+| PLAN004~006 | 공개 10개·합성 4개. 공개 표본의 메모리 정보 13건, Key Lookup 2건, 통계 목록 8건, 피드백 1건 | Grant·Lookup·통계의 소유 범위. 공개 표본에 없던 Grant 경고·RID Lookup·통계 경고와 0·누락은 합성으로 검증 |
+| 병목·비교 | 공개 10개·합성 5개. 독립 XPath와 동점·UInt64·행률의 수기 기대값 | Row/Batch, 포함·배타 시간, 부모·자식, 비교 가능 상태. 실제 병목 원인 및 대표 워크로드는 미검증 |
+| 개선 SQL | `rewrite-candidates.json`의 입력·규칙·패턴 54쌍. 초안 있는 양성 14, 보류·미지원 음성 40 | 변경 AST, UTF-16 범위, 3값 논리의 수기 진리표. 데이터 값·세션 설정·Collation 경계는 13-B-3 |
+| 프로시저 | `procedure-structure.json` 수기 5개. 문장 15, 참조 22, 관계 28, 검토 4, 보류 10 | 문장 순서·흐름·임시 객체·별칭·호출. 중첩 분기에서 객체 재정의 및 동적 호출 보류 검증 확대 |
+| 스키마 바인딩 | `schema-binding.json` 18개. 충족 11, 불충족 1, 미확인 6 | 직접·별칭 및 범위가 불분명한 형태. 다른 DB 기본 스키마, CTE·View·Synonym·TVP의 제한과 이름 충돌 보강 |
+| 자료형·NULL 전제조건 | `schema-preconditions.json` 19개. 충족 4, 불충족 10, 미확인 4, 충돌 1 | 자료형 6, 비교 3, 실행 문맥 1, 비NULL 8, 값 범위 1. OUTER JOIN 방향·계산 열·변환 오류·NULL 확장 보강 |
+| 카탈로그·인덱스 | 합성 `schema-metadata.json` 1개에 객체 3·인덱스 7. Missing Index 독립 XPath는 공개 10개·합성 6개 | 공개 3그룹·3제안, 신규 합성 5그룹·9제안. 기존 인덱스 관계는 같은 카탈로그와 인라인 기대값을 공유하므로 독립 비교쌍 총수를 별도 확정할 필요가 있다. |
+| SSMS | 수기 합성 측정·회차·연결 12개 | 0·누락·LOB·시간과 IO의 상충·표본 수. 지역화 및 같은 실행의 공개 계획·메시지 쌍 보강 |
+| 종합 근거 | `integrated-tuning-analysis.json` 13개 수기 기대값. 별도 통합 테스트 16개 | 동일 Lookup 3출처, 다른 QueryPlan의 동일 NodeId, 범위·전제조건·생성 차단. 재연결·중복 관계·보고서 상태 확인을 확대한다. |
+
+[Golden 파일](../../backend/SqlTuningLab.Tests/Fixtures/Golden) · [SQL·PLAN·SSMS 독립 검증](../phase9/validation-results.md) · [PLAN004~006](../phase10/memory-lookup-statistics-diagnostics-design.md) · [병목](../phase10/bottleneck-analysis-design.md) · [인덱스](../phase11/index-candidate-analysis-design.md) · [프로시저](../phase11/procedure-structure-analysis-design.md) · [개선 SQL](../phase12/sql-rewrite-candidate-design.md) · [오프라인 스키마](../phase12/schema-aware-analysis-design.md) · [종합 분석](integrated-tuning-analysis-design.md)
+
+## Phase 13-A 성능 기준
+
+동일 Windows 배포본과 Chrome에서 워밍업 3회 후 10회 측정한 이전 기록이다. 이번 13-B-1에서는 성능을 재측정하지 않았다.
+
+| 항목 | 13-A 중앙값 |
+| --- | ---: |
+| SQL 진단 1,088개 표시 | 202.74ms |
+| PLAN 진단 2,000개·연산자 500개 표시 | 289.92ms |
+| 500노드 그래프 처음 열기 | 412.28ms |
+| 스키마 500개 / 1,000개 개선 SQL 생성 완료 | 73.78 / 99.14ms |
+| 대량 통합 모델 / 종합 화면 열기 | 23.42 / 104.21ms |
+| 필터 / 페이지 / 상세 | 33.48 / 66.52 / 62.19ms |
+
+13-A의 후보 생성은 해당 측정에서 100ms 목표 이내였다. 12-B의 별도 실험은 500/1,000개에서 105/194ms였고 단계별 비용이 분리되지 않았다. 최초 그래프 이동은 이전 10-C의 100ms 목표를 넘긴 기록이 있으며, 13-A의 종합 상세에서 500노드로 이동도 중앙값 336ms였다. 13-A의 Vite 500kB 경고와 통합 화면의 순수 추가 힙 미분리는 이어서 확인한다. 브라우저 표본을 새 컨텍스트로 나눠 얻은 13-A 수치로 반복 사용 안정성을 판단하지 않는다. [측정 조건과 범위](integrated-tuning-analysis-design.md#성능-측정)
+
+## 단계별 검증 계획
+
+| 단계 | 검증 목표와 완료 근거 |
+| --- | --- |
+| 13-B-1 기준선 | 기준 커밋, 환경, 집중 회귀와 우선순위 백로그를 확보한다. |
+| 13-B-2 SQL001~011 | 양성·음성·경계·미지원의 독립 기대 탐지, 규칙 ID·UTF-16 위치·Statement와 파싱 오류 정책을 대조한다. |
+| 13-B-3 개선 SQL 안전성 | 대상 AST·원문·변환 결과를 대조한다. NULL·빈 집합·비교·자료형·콜레이션·결과 형태와 서버 차단을 검증한다. |
+| 13-B-4 PLAN001~006·병목 | XML XPath 정답으로 Statement·QueryPlan·RelOp 귀속, 작업자 집계, 0·누락, 단위와 보류를 대조한다. |
+| 13-B-5 스키마·바인딩 | 자료형·범위·동명이인·Collation·OUTER JOIN NULL의 독립 분모를 확정한다. 충돌·불충족·미확인을 각각 검증한다. |
+| 13-B-6 인덱스·프로시저 | Key·INCLUDE·필터·방향·ColumnId 및 프로시저 문장·데이터 흐름을 별도 수기 기대값과 대조한다. |
+| 13-B-7 종합 분석 | 근거 중복, 범위 연결과 해제·재연결, 순위, 충돌 관계, 보류·보고서 집계를 검증한다. |
+| 13-B-8 백엔드·전송 | 스키마 단계별 크기·시간, SQL·XML 파싱과 응답 직렬화를 분리해 기준선과 비교한다. |
+| 13-B-9 프런트엔드 렌더링 | 동일 입력·뷰포트에서 대량 목록·그래프·Monaco·보고서의 시간과 DOM, 실제 표시량을 대조한다. |
+| 13-B-10 메모리·반복 사용 | 반복 편집·파일 교체·복원·다운로드 동안 모델, 이벤트 리스너, 분리 DOM, Blob URL과 한계 도달을 확인한다. |
+| 13-B-11 UI·UX·접근성 | 키보드 이동·포커스·리더 상태, 모바일 표, 장문 개체 및 오류 메시지를 점검한다. |
+| 13-B-12 보안 | 요청 경계, XML·JSON 자원 제한과 차단, 출력·로그·클립보드에서 합성 민감 표식 노출을 점검한다. |
+| 13-B-13 전체 회귀 | 실제 환경에서 현재 전체 xUnit·Vitest·Chrome·Windows 테스트를 실행해 결과와 건너뜀을 보고한다. |
+| 13-B-14 Windows EXE·문서 | 패키지 재현, 루프백·브라우저·포트 해제·한글과 공백 경로를 검증하고 문서를 확정한다. |
+
+## 실제 DB 미검증 범위
+
+SQL Server에서의 결과 동등성, 자료형·Collation 및 SET 옵션별 동작, 결과의 중복·순서·부작용, 실제 Showplan 수집 조건, 인덱스 유지 비용, 운영 SSMS 권한별 메타데이터 범위 및 SQL 튜닝 효과는 미검증이다. 앱 내부의 파싱·AST 검증과 사용자가 수집한 실측의 조건부 비교를 근거로 운영 효과를 확정하지 않는다.
+
+## 바로 다음 단계의 SQL 반례
+
+아래는 13-B-2 대상이며 13-B-1에서 새 Golden으로 실행하지 않았다. 기대값은 실행 전에 기록하고 대상 규칙뿐 아니라 범위 밖 진단과 표현식·문장의 경계를 함께 비교한다.
+
+| 규칙 | 우선 추가할 독립 대조 |
+| --- | --- |
+| SQL001 | 중첩 EXISTS 안의 투영과 바깥 SELECT의 별표, COUNT(*)·주석·문자열·동적 SQL 분리 |
+| SQL002 | WHERE 안 날짜/직접 컬럼 함수와 상수·변수·SELECT 투영, 상관 서브쿼리의 부모 범위와 분리 |
+| SQL003 | 선행 `%`·`_`와 이스케이프·브래킷 리터럴·변수, Unicode 문자열 앞뒤 위치 |
+| SQL004 | 서브쿼리 NOT IN과 값 목록·NOT EXISTS, NOT 괄호와 실제 NULL·빈 집합 가이드 |
+| SQL005 | 같은 컬럼 OR 연쇄와 혼합 컬럼, 중첩 AND·OR의 경계, 인용 별칭과 리터럴 유형 |
+| SQL006 | SELECT DISTINCT와 집계 DISTINCT, UNION 분기·중첩 SELECT별 소유자 |
+| SQL007 | JOIN ON의 직접 CAST/CONVERT와 WHERE 투영, OUTER JOIN·MERGE·TRY 종류의 지원 범위 |
+| SQL008 | 같은 Query Block의 반복과 CTE·UNION·중첩 블록의 차이, 길이·style·Collation·별칭 |
+| SQL009 | WHERE·JOIN의 직접 ISNULL/COALESCE와 SELECT·SET·사용자 함수, 여러 인수와 NULL 리터럴 |
+| SQL010 | 검색 조건의 컬럼 연산과 상수·변수·함수·문자열, 산술 우선순위와 바깥 Query Block |
+| SQL011 | NULL 선택 조건과 센티널, 서로 다른 변수·동일 철자 대소문자·괄호와 추가 OR·SET 분리 |
+
+공통 교차 검증은 GO 다중 배치, CRLF/LF, 한글과 보충 Unicode, 인용 식별자 및 잘못된 구문이다. 뜯어낸 조건의 결과 의미와 실제 효과는 별도의 검증 단위로 남긴다.
