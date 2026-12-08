@@ -54,7 +54,8 @@ public class ExecutionPlanTests
         Assert.Equal(["[Label]"], index.Include);
         var second = plan.Statements[1];
         Assert.False(second.HasStatementText);
-        Assert.Equal(new PlanWarning(0, "NoJoinPredicate"), Assert.Single(second.Warnings));
+        Assert.Equal(new PlanWarning(0, "NoJoinPredicate") { PlanKey = "b1/s2/p1", OperatorKey = "b1/s2/p1/o1" },
+            Assert.Single(second.Warnings));
         Assert.Equal(scan.NodeId, second.Operators[0].NodeId);
         Assert.All(second.Operators, op => Assert.Equal(second.Id, op.StatementId));
         Assert.NotEqual(scan.StatementId, second.Id);
@@ -149,7 +150,8 @@ public class ExecutionPlanTests
         Assert.Null(op.ActualRows);
         Assert.Equal("0", op.ActualExecutions);
         Assert.False(op.ReviewCardinality);
-        var large = Op("", "<RunTimeInformation><RunTimeCountersPerThread ActualRows='18446744073709551615'/><RunTimeCountersPerThread ActualRows='1'/></RunTimeInformation>");
+        var large = Op("", "<RunTimeInformation><RunTimeCountersPerThread Thread='0' ActualRows='18446744073709551615'/>" +
+            "<RunTimeCountersPerThread Thread='1' ActualRows='1'/></RunTimeInformation>");
         Assert.Equal("18446744073709551616", large.ActualRows);
     }
 
@@ -158,7 +160,7 @@ public class ExecutionPlanTests
     {
         var xml = Wrap("<StmtSimple><QueryPlan><Warnings NoJoinPredicate='false'><PlanAffectingConvert Expression='private'/></Warnings></QueryPlan></StmtSimple>");
         var warnings = Assert.Single(Parse(Encoding.UTF8.GetBytes(xml)).Statements).Warnings;
-        Assert.Equal(new PlanWarning(null, "PlanAffectingConvert"), Assert.Single(warnings));
+        Assert.Equal(new PlanWarning(null, "PlanAffectingConvert") { PlanKey = "b1/s1/p1" }, Assert.Single(warnings));
     }
 
     [Theory]

@@ -1,6 +1,6 @@
 # Phase 13-B 결함 및 검증 백로그
 
-13-B-1 기준점은 `2994e83`이다. 13-B-2의 SQL008 결과와 13-B-3의 개선 SQL 재현 결과를 반영했다. **Confirmed**는 재현했거나 소스로 명확히 확인한 항목, 또는 출처를 밝힌 기존 재현 기록이다. **Suspected**는 추가 검증이 필요한 가설, **Limitation**은 의도된 범위, **NotVerified**는 확인 결과가 없는 항목이다. P0는 안전·보안 및 심각한 결과 의미 변경, P1은 잘못된 분석·차단·상태, P2는 성능·메모리·일반 오류, P3는 사용성·문서다. 후속 조치 상태는 각 행에 표시한다.
+13-B-1 기준점은 `2994e83`이다. 13-B-2의 SQL008, 13-B-3의 개선 SQL, 13-B-4의 실행계획과 병목 검증 결과를 반영했다. **Confirmed**는 재현했거나 소스로 명확히 확인한 항목, 또는 출처를 밝힌 기존 재현 기록이다. **Suspected**는 추가 검증이 필요한 가설, **Limitation**은 의도된 범위, **NotVerified**는 확인 결과가 없는 항목이다. P0는 안전·보안 및 심각한 결과 의미 변경, P1은 잘못된 분석·차단·상태, P2는 성능·메모리·일반 오류, P3는 사용성·문서다. 후속 조치 상태는 각 행에 표시한다.
 
 ## 확인된 결함과 환경 증상
 
@@ -16,6 +16,12 @@
 | B3-01 | SQL004 부분 스키마의 NULL · Confirmed · P0 | 한쪽의 NULL 허용이 알려져도 반대쪽이 바인딩되지 않으면 기존 생성 단계에서 미확인으로 떨어졌다. 안·밖 두 Golden과 클라이언트 평가를 조작한 서버 요청을 검사했다. [재현 및 검증](rewrite-safety-final-validation.md#발견한-결함과-수정-전후) | NULL이나 빈 집합에서 결과 행이 달라질 수 있는 조건부 초안 2건을 서버가 차단한다. | 13-B-3 · 수정 및 검증 완료 |
 | B3-02 | SQL002·009 별칭 자료형 · Confirmed · P1 | DDL이 별칭형을 명시하고 기반형을 기록하지 않은 2건에서 미확인으로 분류해 초안을 생성했다. 알려진 별칭 자료형은 불충족으로 판정한다. [재현 및 검증](rewrite-safety-final-validation.md#발견한-결함과-수정-전후) | 지원하지 않는 자료형에서 날짜 변환이나 NULL 대체 비교 초안 2건을 서버가 차단한다. | 13-B-3 · 수정 및 검증 완료 |
 | B3-03 | SQL004 상관 별칭 가림 · Confirmed · P0 | `Café/Cafe`, `A/Ａ` 별칭이 기존 코드에서 모두 후보가 됐다. 악센트·폭·가나에 따른 가림 가능성을 보수적으로 검사한다. [재현 및 검증](rewrite-safety-final-validation.md#발견한-결함과-수정-전후) | 상관식의 참조 대상이 달라질 수 있는 구조 2건을 생성 전에 보류한다. 실제 Collation별 바인딩은 별도 검증 대상이다. | 13-B-3 · 수정 및 검증 완료 |
+| B4-01 | Worker 중복 · Confirmed · P1 | 같은 BrickId와 Thread가 반복된 합성 입력에서 합계가 산출됐다. [재현](execution-plan-final-validation.md#결함과-동일-입력-재현) | 원시 Worker 행과 구분해 합계를 보류한다. | 13-B-4 · 수정 및 검증 완료 |
+| B4-02 | PLAN003 경계 · Confirmed · P1 | 2⁵³ 인접 실측 조합의 IEEE 754 반올림 때문에 임계값 양쪽의 일부 값이 같은 경고로 표시됐다. [재현](execution-plan-final-validation.md#결함과-동일-입력-재현) | 십진 교차 곱을 사용해 10과 0.1의 경계를 구분한다. | 13-B-4 · 수정 및 검증 완료 |
+| B4-03 | 완료 근거와 분모 · Confirmed · P1 | 완료 근거가 불충분한 루트의 자식에서 PLAN003, 스캔 종료 누락·진행에서 Lookup 평균 또는 전후 차이가 표시됐다. [재현](execution-plan-final-validation.md#결함과-동일-입력-재현) | 비교 조건을 만족할 때 파생값을 사용하고, 미완료·미기록은 보류로 표시한다. | 13-B-4 · 수정 및 검증 완료 |
+| B4-04 | 경고 소유와 런타임 요약 · Confirmed · P1 | 커서의 두 QueryPlan에 같은 NodeId가 있는 경우 원시 경고가 구분되지 않았다. 시간만 기록된 계획은 런타임 없음으로 표시됐다. [재현](execution-plan-final-validation.md#결함과-동일-입력-재현) | 경고의 QueryPlan·RelOp 소유와 실제 시간 관측 여부를 표현한다. | 13-B-4 · 수정 및 검증 완료 |
+| B4-05 | 전후 및 SSMS 범위 · Confirmed · P1 | 동명 객체의 서버 범위가 생략되거나 이전 계획의 연산자 객체가 동일 키로 새 계획에 들어갔다. [재현](execution-plan-final-validation.md#결함과-동일-입력-재현) | 대상 서버 범위와 현재 계획의 실제 선택을 확인한다. | 13-B-4 · 수정 및 검증 완료 |
+| B4-06 | 실제 스캔 카운터 · Confirmed · P2 | XSD에 있는 ActualScans 원본이 사용자 경로에서 누락됐다. [재현](execution-plan-final-validation.md#결함과-동일-입력-재현) | Worker별 실제 스캔을 십진 문자열로 보존하고 실행·스캔 종료 횟수와 구분한다. | 13-B-4 · 수정 및 검증 완료 |
 
 B1-01은 `SELECT Id FROM dbo.T WHERE YEAR(D)=2026;`과 기존 [합성 계획 생성기](../../frontend/e2e/schema-workflow.mjs)의 `schemaPlan()`으로 재현했다. B1-02는 아래 SQL을 앱에 입력하고 종합 목록의 SQL011 상세를 연다. 두 관계 버튼 모두 같은 SQL002 항목으로 이동한다.
 
@@ -32,14 +38,14 @@ WHERE (T.Id = @p OR @p IS NULL)
 | --- | --- | --- | --- | --- |
 | B1-07 | 스키마 비용 · Suspected · P2 | 후보 생성 때 전체 스키마 선택 정보를 전송하고 서버에서 JSON 버퍼·문서·검증 모델을 거친다. 기존 500/1,000개 요청은 약 473/945kB였다. 13-B-3의 별도 500개 합성 NOT IN 요청은 352,006바이트, 루프백 왕복 중앙값 43.47ms였다. 동일 DDL·후보·브라우저에서 JSON 직렬화, 왕복, 서버 파싱·바인딩, React 표시를 분리 측정한다. [13-B-3 측정 조건](rewrite-safety-final-validation.md#빌드-성능-데이터-보호) | 큰 스키마에서 상호작용 시간이 증가할 수 있다. 주요 기여 단계는 아직 미확인이다. | 13-B-8, 13-B-9 · 미완료 |
 | B1-08 | 이전 자료 참조 · Suspected · P2 | 검토 기록은 현재 분석·계획·스키마 객체 참조를 기준으로 비교하고, 자료가 바뀐 뒤 상태를 숨겨도 기록 자체를 즉시 제거하지 않는다. 다른 크기 계획·스키마를 바꾸면서 검토 키를 여럿 선택한 뒤 브라우저 힙의 retaining path, 횟수별 잔류량 및 프로젝트 복원 후 해제를 확인한다. [검토 기준 객체](../../frontend/src/integrated/integratedSummary.ts#L34) · [Map 갱신](../../frontend/src/integrated/IntegratedTuningPanel.tsx#L138) | 이전 API 결과가 세션에서 더 오래 유지될 가능성이 있다. 순수 추가 메모리와 장시간 증가량은 미측정이다. | 13-B-10 · 미완료 |
-| B1-09 | 실측과 계획 연결 상태 · Suspected · P1 | 계획 연결의 `stale` 판정과 SSMS 전후 회차 자체의 비교 조건은 별도로 계산한다. SQL·계획 교체 후 과거 회차를 남긴 상태에서 종합 요약·보고서가 어느 범위의 비교인지 명확히 보이는지 대조한다. [연결·비교 조건](../../frontend/src/statistics/planStatistics.ts#L114) · [종합 집계](../../frontend/src/integrated/integratedSummary.ts#L89) | 사용자 확인 SSMS 차이가 현재 계획의 성능 효과로 오인될 수 있다. 독립 SSMS 비교 유지 정책의 오류는 아직 확인하지 않았다. | 13-B-7, 13-B-11 · 미완료 |
+| B1-09 | 실측과 계획 연결 상태 · Suspected · P1 | 13-B-4는 이전 연산자 참조를 B4-05에서 수정했다. 계획 연결 `stale`과 SSMS 회차 자체의 비교 여부를 별도로 검증했다. 종합 요약·보고서에서 범위가 사용자에게 충분히 명확한지는 후속 점검한다. [SSMS 검증](execution-plan-final-validation.md#ssms-연결과-출력) | 사용자 확인 SSMS 차이가 현재 계획의 성능 효과로 오인될 수 있다. 독립 SSMS 비교 유지 정책의 오류는 확인하지 않았다. | 13-B-7, 13-B-11 · 미완료 |
 
 ## 의도된 지원 제한
 
 | ID | 영역 · 상태 · 중요도 | 범위와 확인할 경계 | 영향 | 후속 단계 · 완료 |
 | --- | --- | --- | --- | --- |
 | B1-10 | 정적 SQL · Limitation · P1 | `TSql160Parser`와 지원 AST 문맥으로 진단한다. 동적 문자열·미지원 구문·불명확한 범위를 자동 추론하지 않는다. 다중 배치, 중첩 문장, 인용·Unicode, 미지원의 무진단 정책을 독립 대조한다. [파서 및 진단 등록](../../backend/SqlTuningLab.Core/SqlAnalyzer.cs) | 지원 경계 밖에서 진단을 놓칠 수 있다. 같은 토큰이 다른 범위에 오탐되는지는 별도 검증한다. | 13-B-2 · 미완료 |
-| B1-11 | Showplan·병목 · Limitation · P1 | 작업자 값 누락, 비교 조건이 다른 시간 기록, 미확인 QueryPlan에 대해서는 집계 또는 순위를 보류한다. 공개 및 합성 표본에서 경계와 보류의 일관성을 검증한다. [PLAN 근거](../../backend/SqlTuningLab.Core/ExecutionPlans/AdvancedPlanDiagnostics.cs) · [병목 정책](../phase10/bottleneck-analysis-design.md) | 추정 또는 부분 카운터만으로 운영 병목을 확정할 수 없다. | 13-B-4 · 미완료 |
+| B1-11 | Showplan·병목 · Limitation · P1 | 작업자 값 누락, 비교 조건이 다른 시간 기록, 미확인 QueryPlan은 집계 또는 순위를 보류한다. 13-B-4에서 공개 및 합성 표본의 경계와 보류를 확인했다. [실행계획 최종 검증](execution-plan-final-validation.md) | 추정 또는 부분 카운터만으로 운영 병목을 확정할 수 없다. | 13-B-4 · 제한 유지 |
 | B1-12 | 바인딩·구조·인덱스 · Limitation · P1 | 오프라인 카탈로그의 수집 시점·권한과 미지원 View·Synonym·동적 정의를 추정하지 않는다. 동일명·별칭, OUTER JOIN, 기존 인덱스 키·INCLUDE·필터 및 동적 프로시저 흐름의 보류를 확대 검증한다. [바인더](../../backend/SqlTuningLab.Core/Schema/SchemaBinder.cs) · [인덱스 비교](../../backend/SqlTuningLab.Core/Schema/SchemaIndexReview.cs) · [프로시저 분석](../../backend/SqlTuningLab.Core/Structure/ProcedureStructureAnalyzer.cs) | 근거가 부족한 대상은 조건부 검토에 남는다. 실제 정의 및 워크로드 측정이 필요하다. | 13-B-5, 13-B-6 · 미완료 |
 | B1-13 | 그래프·복원 · Limitation · P3 | 500노드 초과 그래프는 목록·계층에 남고, 프로젝트 복원은 이전 요약과 허용된 기록을 읽는다. 한도 경계와 원문 재입력·구버전 JSON 안내를 검증한다. [그래프](../../frontend/src/components/ExecutionPlanGraph.tsx#L207) · [프로젝트 검사](../../frontend/src/project/localProject.ts) | 큰 계획에서 시각 이동 방식이 바뀌며, 현재 초안 생성을 위해 원본과 스키마를 다시 제공해야 한다. | 13-B-9, 13-B-11, 13-B-13 · 미완료 |
 | B3-04 | 별칭 Collation과 stateless 생성 · Limitation · P1 | SQL004 별칭 비교는 가림 가능성이 있는 형태를 보류한다. 서버는 제출된 원문·스키마·범위를 재평가하고, 브라우저는 다른 작업 상태의 지연 응답을 무효화한다. [서버 및 스키마 경계](rewrite-safety-final-validation.md#스키마-전제조건과-서버-재검증) | 일부 Collation에서는 적용 가능한 후보도 보류될 수 있다. 제출 자료의 운영 서버 최신성이나 브라우저의 현재 상태는 서버 자체에서 증명할 수 없다. | 13-B-5, 13-B-12 · 제한 유지 |
@@ -52,6 +58,7 @@ WHERE (T.Id = @p OR @p IS NULL)
 | B1-15 | 최종 로컬 보안 · NotVerified · P0 | 패키지의 요청 수락 범위, XML·JSON 자원 제한, 서버 차단, 출력·로그·다운로드를 합성 표식으로 함께 재검증한다. 이번에는 진입점 정적 검토와 기존 집중 회귀를 확인했다. [로컬 호스트](../../backend/SqlTuningLab.Api/WindowsLocalPackage.cs#L68) · [Showplan 읽기](../../backend/SqlTuningLab.Core/ExecutionPlans/ShowplanParser.cs#L9) · [결과 내보내기](../../frontend/src/report/reportExport.ts) | 사용자 원문의 공개와 안전 정책 회귀를 예방하는 검증이다. 현재 침해나 유출은 관측하지 않았다. | 13-B-12, 13-B-13 · 미완료 |
 | B1-16 | 수명 관리 · NotVerified · P2 | 반복 편집·파일 교체·프로젝트 복원·다운로드에서 Monaco 모델, 이벤트, 분리 DOM 및 Blob URL 증가를 확인한다. 소스에서 모델·이벤트 `dispose`와 Blob `revokeObjectURL` 호출은 확인했다. [Monaco 정리](../../frontend/src/components/SqlEditor.tsx#L56) · [다운로드 정리](../../frontend/src/downloadBlob.ts) | 정리 호출이 있어도 모든 비동기 경로와 장시간 사용의 안정성을 확정할 수 없다. | 13-B-10 · 미완료 |
 | B1-17 | 최종 회귀와 패키지 · NotVerified · P2 | 기준점의 전체 xUnit·Vitest·Chrome·Windows 회귀, 새 EXE 빌드, 한글·공백 경로와 포트 해제를 같은 조건에서 다시 검증한다. [검증 명령](../../README.md#자동-chrome-e2e) · [Windows 빌드](../../scripts/build-windows.ps1) | 13-B-1의 집중 검증 결과는 전체 회귀나 새 배포본에 대한 보증 범위를 갖지 않는다. | 13-B-13, 13-B-14 · 미완료 |
+| B4-07 | SQL Server 2025 XSD 및 운영 수집 · NotVerified · P1 | 공식 목록은 2022 RTM까지 확인했다. 실제 엔진의 17.x 수집 조건, 전체 속성, SSMS와의 직접 대조는 미검증이다. [버전과 표본](execution-plan-final-validation.md#공식-스키마와-런타임-정의) | 공개·합성 표본 결과를 17.x 전체나 운영 병목 개선으로 일반화할 수 없다. | 공식 스키마 또는 별도 검증 자료 확보 시 · 미완료 |
 
 ## 검토한 경계와 관측 범위
 

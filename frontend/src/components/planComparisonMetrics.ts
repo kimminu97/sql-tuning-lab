@@ -71,6 +71,8 @@ function runtimeBasis(before: PlanOperator, after: PlanOperator): string | null 
     op.workerCounters[0].thread === 0 && op.workerCounters[0].brickId == null;
   if (!single(before) || !single(after)) return '병렬·분산·교환 또는 단일 직렬 카운터 확인 불가';
   if (before.actualExecutions !== '1' || after.actualExecutions !== '1') return '실행 횟수가 각 1회인 경우에만 차이 표시';
+  if (before.cardinalityHoldReason === 'missing-end-scans' || after.cardinalityHoldReason === 'missing-end-scans')
+    return '스캔 종료 횟수 미기록';
   if (before.actualRowsPerExecution == null || after.actualRowsPerExecution == null)
     return before.comparisonLimitation ?? after.comparisonLimitation ?? '단일 직렬 카운터 확인 불가';
   if (!before.physicalOp || !before.logicalOp || before.physicalOp !== after.physicalOp ||

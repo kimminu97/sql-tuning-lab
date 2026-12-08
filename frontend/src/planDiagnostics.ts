@@ -24,6 +24,7 @@ export const cardinalityHoldLabels = {
   rebind: '재바인드 또는 되감기가 있는 실행',
   'repeated-executions': '반복 실행의 비교 기준 불명확',
   'scan-progress': '기록된 스캔 종료 횟수가 실행 횟수보다 적음',
+  'plan-progress': '루트의 실행 완료 근거 부족',
   'invalid-estimate': '양수 예상 행 수 미기록',
   'row-goal': '행 목표 적용 추정 기준 차이',
   'execution-mode': '추정·실제 실행 모드 비교 기준 불명확',

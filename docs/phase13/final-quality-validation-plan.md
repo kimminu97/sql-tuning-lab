@@ -50,9 +50,9 @@ npm run test -- src/integrated/integratedAnalysis.test.ts src/rewriteCandidates.
 | --- | --- | --- |
 | SQL001~008 | `static-sql.json` 단독 29개·혼합 1개. 수기 판정과 목표 토큰의 UTF-16 범위 | EXISTS, COUNT, JOIN 범위, 주석·리터럴, LIKE·ESCAPE, OR 분기. 동적 구문, 중첩 CTE·상관 범위 보강 |
 | SQL009~011 | `search-predicates.json` 단독 38개·혼합 1개. 수기 패턴·토큰·출현 순서 | NULL·컬럼 연산·선택 조건의 양성·음성·미지원. 사용자 함수·괄호 혼합·범위와 토큰 줄바꿈 보강 |
-| PLAN001~003 | 공개 10개 및 합성 2개의 독립 XPath. 공개 입력에서 15 Statement·13 QueryPlan·108 RelOp·133 작업자 기록 | Convert·Spill 및 행 수 경계, 0·누락·보류. 17.x의 새 XSD 및 수집 조건, 병렬 비교 분모 보강 |
-| PLAN004~006 | 공개 10개·합성 4개. 공개 표본의 메모리 정보 13건, Key Lookup 2건, 통계 목록 8건, 피드백 1건 | Grant·Lookup·통계의 소유 범위. 공개 표본에 없던 Grant 경고·RID Lookup·통계 경고와 0·누락은 합성으로 검증 |
-| 병목·비교 | 공개 10개·합성 5개. 독립 XPath와 동점·UInt64·행률의 수기 기대값 | Row/Batch, 포함·배타 시간, 부모·자식, 비교 가능 상태. 실제 병목 원인 및 대표 워크로드는 미검증 |
+| PLAN001~003 | 기존 공개 10개·합성 2개와 13-B-4의 공개 7개·다중 QueryPlan 합성 표본·독립 수치 반례 | Convert와 Spill 귀속, 정밀도 경계, 0·누락 및 완료 비교 보류. 17.x 전용 공식 XSD와 실제 수집 조건은 미확인 |
+| PLAN004~006 | 기존 공개 10개·합성 4개 및 13-B-4 보강 표본 | QueryPlan Grant·Lookup·통계 귀속과 단위, 0·누락을 대조했다. 신규 공개 표본에 없던 명시적 Grant·통계 경고는 합성으로 검증 |
+| 병목·비교 | 기존 공개 10개·합성 5개, 13-B-4의 공개 7개와 작업자·범위 반례. 독립 XPath와 동점·UInt64 및 정수 임계값 | Row/Batch, 포함·배타 시간, 서버 범위와 이전 선택, 진단·보고서. 실제 병목 원인과 운영 워크로드는 미검증 |
 | 개선 SQL | 기존 `rewrite-candidates.json` 54쌍과 13-B-3의 `rewrite-safety.json` 127쌍. 논리 모델 63건, 신규 수기 전제조건 61개 | 변경 AST, UTF-16과 문장·쿼리 범위, 날짜·정수·NULL·빈 집합·Collation 반례, 서버 차단. 실제 SQL Server 자료형과 세션 의미는 미검증 |
 | 프로시저 | `procedure-structure.json` 수기 5개. 문장 15, 참조 22, 관계 28, 검토 4, 보류 10 | 문장 순서·흐름·임시 객체·별칭·호출. 중첩 분기에서 객체 재정의 및 동적 호출 보류 검증 확대 |
 | 스키마 바인딩 | `schema-binding.json` 18개. 충족 11, 불충족 1, 미확인 6 | 직접·별칭 및 범위가 불분명한 형태. 다른 DB 기본 스키마, CTE·View·Synonym·TVP의 제한과 이름 충돌 보강 |
@@ -85,7 +85,7 @@ npm run test -- src/integrated/integratedAnalysis.test.ts src/rewriteCandidates.
 | 13-B-1 기준선 | 기준 커밋, 환경, 집중 회귀와 우선순위 백로그를 확보한다. |
 | 13-B-2 SQL001~011 | 완료. 기존 69개·신규 36개를 대조하고 SQL008 Collation 오탐을 수정했다. 집중 xUnit 540개 통과. [정적 SQL 검증 결과](static-sql-final-validation.md) |
 | 13-B-3 개선 SQL 안전성 | 완료. 동일 127개 신규 표본의 잘못된 초안 6건을 0건으로 수정했다. xUnit 912개·Vitest 271개·집중 Chrome 18개 통과. [개선 SQL 검증 결과](rewrite-safety-final-validation.md) |
-| 13-B-4 PLAN001~006·병목 | XML XPath 정답으로 Statement·QueryPlan·RelOp 귀속, 작업자 집계, 0·누락, 단위와 보류를 대조한다. |
+| 13-B-4 PLAN001~006·병목 | 완료. 공개 7개·합성 계획과 독립 반례를 보강했다. Worker 중복 합산, PLAN003 경계, 조회 완료 근거, 경고 범위와 전후·SSMS 연결 오류를 수정했다. [실행계획 최종 검증](execution-plan-final-validation.md) |
 | 13-B-5 스키마·바인딩 | 자료형·범위·동명이인·Collation·OUTER JOIN NULL의 독립 분모를 확정한다. 충돌·불충족·미확인을 각각 검증한다. |
 | 13-B-6 인덱스·프로시저 | Key·INCLUDE·필터·방향·ColumnId 및 프로시저 문장·데이터 흐름을 별도 수기 기대값과 대조한다. |
 | 13-B-7 종합 분석 | 근거 중복, 범위 연결과 해제·재연결, 순위, 충돌 관계, 보류·보고서 집계를 검증한다. |

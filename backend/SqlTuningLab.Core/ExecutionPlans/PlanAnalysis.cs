@@ -100,8 +100,16 @@ public record PlanWorkerCounter(int? Thread, int? BrickId, string? ActualRows, s
     public string? ActualRebinds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ActualRewinds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActualScans { get; init; }
 }
-public record PlanWarning(int? NodeId, string Kind);
+public record PlanWarning(int? NodeId, string Kind)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlanKey { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OperatorKey { get; init; }
+}
 public record PlanDiagnostic(string DiagnosticId, string RuleId, string RuleName, string Category,
     string EvidenceType, string EvidenceStatus, string Description, IReadOnlyList<string> VerificationSteps,
     IReadOnlyList<string> Limitations, string StatementKey, string? PlanKey, string? OperatorKey)

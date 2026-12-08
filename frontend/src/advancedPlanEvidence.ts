@@ -20,6 +20,9 @@ export const holdLabels = {
   'runtime-absent': '실행 카운터 미기록',
   'worker-scope': '직렬 단일 작업자로 확인할 수 없음',
   'zero-executions': '실행 횟수 0',
+  'missing-end-scans': '스캔 종료 횟수 미기록',
+  'scan-progress': '기록된 스캔 종료 횟수가 실행 횟수보다 적음',
+  'plan-progress': '루트의 실행 완료 근거 부족',
 } as const;
 const permitted = (key: string | null | undefined, names: Record<string, string>) =>
   key && Object.hasOwn(names, key) ? names[key] : null;

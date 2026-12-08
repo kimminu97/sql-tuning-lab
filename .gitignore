@@ -50,6 +50,7 @@ tmp/
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/advanced-before-2022.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/advanced-after-2022.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/bottleneck-2022.sqlplan
+!/backend/SqlTuningLab.Tests/Fixtures/Showplan/final-scope-2022.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/index-candidates-2022.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/tree-2022.sqlplan
 !/backend/SqlTuningLab.Tests/Fixtures/Showplan/comparison-before.sqlplan

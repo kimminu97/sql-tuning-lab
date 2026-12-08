@@ -27,9 +27,11 @@ public sealed class OperatorEvidencePool
             {
                 string?[] identity = [(string?)objects[0].Attribute("Database"), (string?)objects[0].Attribute("Schema"),
                     (string?)objects[0].Attribute("Table")];
-                if (identity.All(part => !string.IsNullOrWhiteSpace(part) && part.Length <= 512))
+                var server = (string?)objects[0].Attribute("Server");
+                if (identity.All(part => !string.IsNullOrWhiteSpace(part) && part.Length <= 512) &&
+                    (server is null || server.Length <= 512 && !string.IsNullOrWhiteSpace(server)))
                 {
-                    target = Intern(JsonSerializer.Serialize(identity));
+                    target = Intern(JsonSerializer.Serialize(new { server, identity }));
                     var indexName = (string?)objects[0].Attribute("Index");
                     if (!string.IsNullOrWhiteSpace(indexName) && indexName.Length <= 512)
                         index = Intern(JsonSerializer.Serialize(new { target, indexName }));

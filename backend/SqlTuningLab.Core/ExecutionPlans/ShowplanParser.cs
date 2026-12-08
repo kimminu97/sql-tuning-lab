@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -80,7 +81,9 @@ public static class ShowplanParser
             throw new PlanFormatException("Showplan의 BatchSequence/Batch 구조를 확인하세요.");
 
         var operators = statements.SelectMany(s => s.Operators);
-        var runtime = operators.Any(op => op.CounterCount > 0) ? "present" : operators.Any() ? "absent" : "unknown";
+        var runtime = statements.SelectMany(s => s.QueryPlans).Any(plan =>
+            plan.TimeStats is { CpuTimeMs: not null } or { ElapsedTimeMs: not null }) ||
+            operators.Any(op => op.CounterCount > 0) ? "present" : operators.Any() ? "absent" : "unknown";
         return new(new((string?)root.Attribute("Version"), (string?)root.Attribute("Build"), runtime), statements,
             ["추정 비용은 옵티마이저의 상대 비용입니다. 실제 경과 시간과 병목은 별도로 확인하세요.",
              "Scan, Seek, Lookup은 접근 방식입니다. 입력 행 수, 반환 결과 및 인덱스 구성과 함께 검토하세요.",
@@ -174,7 +177,7 @@ public static class ShowplanParser
         indexEvidence.ReadSuggestions(element, statement, plan, token);
         var start = statement.Operators.Count;
         foreach (var root in element.Elements(Ns + "RelOp"))
-            ReadRelOp(root, statement, plan, null, false, token, evidence, indexEvidence);
+            ReadRelOp(root, statement, plan, null, false, false, token, evidence, indexEvidence);
         // Live captures may have counters before the root reaches the end of its stream.
         plan.CompletedRuntimeEvidence = plan.TimeStats?.ElapsedTimeMs is not null && plan.RootOperatorKeys.Count == 1 &&
             AdvancedPlanDiagnostics.CompletedRoot(statement.Operators[start]);
@@ -182,11 +185,11 @@ public static class ShowplanParser
     }
 
     private static void ReadRelOp(XElement element, PlanStatement statement, PlanQuery plan, PlanOperator? parent,
-        bool contextDependent, CancellationToken token, OperatorEvidencePool? evidence, IndexQueryEvidence indexEvidence)
+        bool contextDependent, bool planInProgress, CancellationToken token, OperatorEvidencePool? evidence, IndexQueryEvidence indexEvidence)
     {
         token.ThrowIfCancellationRequested();
         var siblings = parent?.ChildOperatorKeys ?? plan.RootOperatorKeys;
-        var op = ReadOperator(element, statement.Id, parent is null, contextDependent) with
+        var op = ReadOperator(element, statement.Id, parent is null, contextDependent, planInProgress, out var rootInProgress) with
         {
             StatementKey = statement.StatementKey,
             PlanKey = plan.PlanKey,
@@ -196,13 +199,14 @@ public static class ShowplanParser
             SiblingOrder = siblings.Count + 1,
             ComparisonEvidence = evidence?.Read(element, element.Elements().Where(IsOperatorBody))
         };
+        planInProgress |= rootInProgress;
         op.IndexAccess = indexEvidence.ReadAccess(element, op.Category);
         siblings.Add(op.OperatorKey);
         plan.OperatorKeys.Add(op.OperatorKey);
         statement.Operators.Add(op);
         PlanDiagnostics.ReadCardinality(statement, plan, op);
         if (op.Category is "Key Lookup" or "RID Lookup")
-            AdvancedPlanDiagnostics.ReadLookup(element, statement, plan, op, parent);
+            AdvancedPlanDiagnostics.ReadLookup(statement, plan, op, parent, planInProgress);
 
         foreach (var warning in element.Elements(Ns + "Warnings"))
         {
@@ -213,7 +217,7 @@ public static class ShowplanParser
         }
 
         if (element.Element(Ns + "OutputList") is { } output)
-            ReadOperatorContent(output, statement, plan, op, token, evidence, indexEvidence);
+            ReadOperatorContent(output, statement, plan, op, planInProgress, token, evidence, indexEvidence);
         foreach (var wrapper in element.Elements().Where(IsOperatorBody))
         {
             var inputIndex = 0;
@@ -222,11 +226,11 @@ public static class ShowplanParser
                 if (part.Name == Ns + "RelOp")
                 {
                     var loopsInner = wrapper.Name == Ns + "NestedLoops" && inputIndex > 0;
-                    ReadRelOp(part, statement, plan, op, contextDependent || loopsInner, token, evidence, indexEvidence);
+                    ReadRelOp(part, statement, plan, op, contextDependent || loopsInner, planInProgress, token, evidence, indexEvidence);
                     inputIndex++;
                 }
                 else
-                    ReadOperatorContent(part, statement, plan, op, token, evidence, indexEvidence);
+                    ReadOperatorContent(part, statement, plan, op, planInProgress, token, evidence, indexEvidence);
             }
         }
     }
@@ -245,7 +249,7 @@ public static class ShowplanParser
         or "UnionAll" or "WindowSpool" or "WindowAggregate" or "XcsScan";
 
     private static void ReadOperatorContent(XElement element, PlanStatement statement, PlanQuery plan,
-        PlanOperator op, CancellationToken token, OperatorEvidencePool? evidence, IndexQueryEvidence indexEvidence)
+        PlanOperator op, bool planInProgress, CancellationToken token, OperatorEvidencePool? evidence, IndexQueryEvidence indexEvidence)
     {
         if (element.Name.Namespace != Ns || element.Name.LocalName is "RelOp" or "InternalInfo" or "QueryPlan")
             return;
@@ -254,22 +258,22 @@ public static class ShowplanParser
         foreach (var child in element.Elements())
         {
             if (child.Name == Ns + "RelOp" && element.Name == Ns + "Subquery" && element.Parent?.Name == Ns + "ScalarOperator")
-                ReadRelOp(child, statement, plan, op, true, token, evidence, indexEvidence);
+                ReadRelOp(child, statement, plan, op, true, planInProgress, token, evidence, indexEvidence);
             else
-                ReadOperatorContent(child, statement, plan, op, token, evidence, indexEvidence);
+                ReadOperatorContent(child, statement, plan, op, planInProgress, token, evidence, indexEvidence);
         }
     }
 
     private static void ReadWarnings(XElement warnings, PlanStatement statement, PlanQuery? plan, PlanOperator? op)
     {
         var output = statement.Warnings;
-        var node = op?.NodeId;
+        PlanWarning Record(string kind) => new(op?.NodeId, kind) { PlanKey = plan?.PlanKey, OperatorKey = op?.OperatorKey };
         foreach (var flag in new[] { "NoJoinPredicate", "SpatialGuess", "UnmatchedIndexes", "FullUpdateForOnlineIndexBuild" })
-            if ((string?)warnings.Attribute(flag) is "true" or "1") output.Add(new(node, flag));
+            if (((string?)warnings.Attribute(flag))?.Trim() is "true" or "1") output.Add(Record(flag));
         List<PlanSpillRecord>? records = null;
         foreach (var child in warnings.Elements().Where(e => e.Name.Namespace == Ns))
         {
-            output.Add(new(node, child.Name.LocalName)); // Payloads can contain expressions or literal values.
+            output.Add(Record(child.Name.LocalName)); // Payloads can contain expressions or literal values.
             AdvancedPlanDiagnostics.ReadWarning(child, statement, plan, op);
             if (PlanDiagnostics.ReadWarning(child, statement, plan, op) is { } spill)
                 (records ??= []).Add(spill);
@@ -277,7 +281,8 @@ public static class ShowplanParser
         if (records is not null) PlanDiagnostics.RecordSpill(records, statement, plan, op);
     }
 
-    private static PlanOperator ReadOperator(XElement op, int statement, bool isRoot, bool contextDependent)
+    private static PlanOperator ReadOperator(XElement op, int statement, bool isRoot, bool contextDependent,
+        bool planInProgress, out bool rootInProgress)
     {
         var physical = (string?)op.Attribute("PhysicalOp");
         var logical = (string?)op.Attribute("LogicalOp");
@@ -290,15 +295,17 @@ public static class ShowplanParser
             _ => "기타"
         });
         var counters = op.Elements(Ns + "RunTimeInformation").Elements(Ns + "RunTimeCountersPerThread").ToArray();
-        var rows = Sum(counters, "ActualRows");
-        var executions = Sum(counters, "ActualExecutions");
-        var endOfScans = Sum(counters, "ActualEndOfScans");
+        var ambiguousWorkers = AmbiguousWorkers(counters);
+        var rows = ambiguousWorkers ? null : Sum(counters, "ActualRows");
+        var executions = ambiguousWorkers ? null : Sum(counters, "ActualExecutions");
+        var endOfScans = ambiguousWorkers ? null : Sum(counters, "ActualEndOfScans");
+        rootInProgress = isRoot && endOfScans < executions;
         var estimate = Number(op, "EstimateRows");
-        var serial = (string?)op.Attribute("Parallel") is "false" or "0" && counters.Length == 1 &&
+        var serial = ((string?)op.Attribute("Parallel"))?.Trim() is "false" or "0" && counters.Length == 1 &&
             Integer(counters[0], "Thread") == 0 && counters[0].Attribute("BrickId") is null;
         var exchange = physical == "Parallelism" || op.Element(Ns + "Parallelism") is not null;
         double? average = serial && !exchange && rows.HasValue && executions > 0
-            ? (double)(rows.Value / executions.Value) : null;
+            ? (double)rows.Value / (double)executions.Value : null;
 
         var rebinds = Number(op, "EstimateRebinds");
         var rewinds = Number(op, "EstimateRewinds");
@@ -307,11 +314,13 @@ public static class ShowplanParser
         var estimatedMode = (string?)op.Attribute("EstimatedExecutionMode");
         (string? hold, string? limitation) = true switch
         {
+            _ when ambiguousWorkers => ("worker-scope", "작업자 식별 누락 또는 중복"),
             _ when counters.Length == 0 || !rows.HasValue || !executions.HasValue =>
                 ("missing-values", "실제 행 또는 실행 횟수 미기록"),
             _ when exchange => ("exchange", "병렬 교환 연산자"),
             _ when !serial => ("worker-scope", "직렬 단일 작업자로 확인할 수 없음"),
             _ when executions == 0 => ("zero-executions", "실행 횟수 0"),
+            _ when planInProgress => ("plan-progress", "루트의 실행 완료 근거 부족"),
             _ when contextDependent => ("nested-context", "Nested Loops 내부 입력 또는 스칼라 하위 쿼리"),
             _ when rebinds > 0 || rewinds > 0 || Counter(counters[0], "ActualRebinds") > 0 ||
                 Counter(counters[0], "ActualRewinds") > 0 => ("rebind", "재바인드 또는 되감기가 있는 실행"),
@@ -326,7 +335,10 @@ public static class ShowplanParser
             _ => (null, null)
         };
         var ratio = limitation is null ? average / estimate : null;
-        if (ratio is double value && !double.IsFinite(value))
+        bool? review = false;
+        if (ratio is double value)
+            review = double.IsFinite(value) ? ReachesCardinalityThreshold(value, rows!.Value, executions!.Value, op) : null;
+        if (review is null)
         {
             ratio = null;
             limitation = "비교 비율 계산 범위 초과";
@@ -335,7 +347,8 @@ public static class ShowplanParser
         return new(statement, Integer(op, "NodeId"), physical, logical, category, estimate,
             Number(op, "EstimatedTotalSubtreeCost"), counters.Length,
             rows?.ToString(CultureInfo.InvariantCulture), executions?.ToString(CultureInfo.InvariantCulture),
-            Sum(counters, "ActualRowsRead")?.ToString(CultureInfo.InvariantCulture), average, ratio, ratio is >= 10 or <= 0.1)
+            (ambiguousWorkers ? null : Sum(counters, "ActualRowsRead"))?.ToString(CultureInfo.InvariantCulture), average, ratio,
+            review == true)
         {
             EstimateRowsWithoutRowGoal = withoutRowGoal,
             EstimateCpu = Number(op, "EstimateCPU"),
@@ -357,9 +370,55 @@ public static class ShowplanParser
                 ActualPhysicalReads = CounterText(c, "ActualPhysicalReads"),
                 ActualReadAheads = CounterText(c, "ActualReadAheads"),
                 ActualRebinds = CounterText(c, "ActualRebinds"),
-                ActualRewinds = CounterText(c, "ActualRewinds")
+                ActualRewinds = CounterText(c, "ActualRewinds"),
+                ActualScans = CounterText(c, "ActualScans")
             }).ToArray()
         };
+    }
+
+    private static bool AmbiguousWorkers(XElement[] counters)
+    {
+        if (counters.Length < 2) return false;
+        var keys = new HashSet<(int? Brick, int Thread)>();
+        foreach (var counter in counters)
+        {
+            var brick = Integer(counter, "BrickId");
+            if (Integer(counter, "Thread") is not int thread || thread < 0 ||
+                (brick is null && counter.Attribute("BrickId") is not null) || !keys.Add((brick, thread)))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool? ReachesCardinalityThreshold(double ratio, decimal rows, decimal executions, XElement op)
+    {
+        if (Math.Abs(ratio - 10) > 1e-13 && Math.Abs(ratio - 0.1) > 1e-15)
+            return ratio is >= 10 or <= 0.1;
+
+        // Compare the XML significand and exponent exactly, including estimates near 10^-21.
+        // Bound the work for extended XML numeric literals at a cutoff.
+        var estimate = ((string?)op.Attribute("EstimateRows")).AsSpan().Trim();
+        if (estimate.Length > 128) return null;
+        var exponentIndex = estimate.IndexOfAny('e', 'E');
+        var exponent = 0;
+        if (exponentIndex >= 0)
+        {
+            if (!int.TryParse(estimate[(exponentIndex + 1)..], NumberStyles.AllowLeadingSign,
+                    CultureInfo.InvariantCulture, out exponent) || exponent is < -256 or > 256)
+                return null;
+            estimate = estimate[..exponentIndex];
+        }
+        var point = estimate.IndexOf('.');
+        var fractionDigits = point < 0 ? 0 : estimate.Length - point - 1;
+        var digits = point < 0 ? estimate.ToString() : string.Concat(estimate[..point], estimate[(point + 1)..]);
+        if (!BigInteger.TryParse(digits, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var significand))
+            return null;
+        var actual = new BigInteger(rows);
+        var expected = significand * new BigInteger(executions);
+        var scale = fractionDigits - exponent;
+        if (scale > 0) actual *= BigInteger.Pow(10, scale);
+        if (scale < 0) expected *= BigInteger.Pow(10, -scale);
+        return actual >= 10 * expected || 10 * actual <= expected;
     }
 
     private static decimal? Sum(XElement[] counters, string name)

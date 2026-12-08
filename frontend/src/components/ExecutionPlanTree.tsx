@@ -49,11 +49,12 @@ export function OperatorDetails({ op, review }: { op: PlanOperator; review?: Ope
           <summary>작업자별 카운터</summary>
           {showWorkers && <div className="plan-table-scroll" tabIndex={0} aria-label="작업자 카운터 표">
             <table>
-              <thead><tr><th>Thread</th><th>BrickId</th><th>실제 행</th><th>실행 횟수</th><th>읽은 행</th><th>스캔 종료</th></tr></thead>
+              <thead><tr><th>Thread</th><th>BrickId</th><th>실제 행</th><th>실행 횟수</th><th>읽은 행</th><th>스캔 종료</th><th>실제 스캔</th></tr></thead>
               <tbody>{op.workerCounters.map((worker, index) => <tr key={index}>
                 <td>{worker.thread ?? missing}</td><td>{worker.brickId ?? missing}</td>
                 <td>{worker.actualRows ?? missing}</td><td>{worker.actualExecutions ?? missing}</td>
                 <td>{worker.actualRowsRead ?? missing}</td><td>{worker.actualEndOfScans ?? missing}</td>
+                <td>{worker.actualScans ?? missing}</td>
               </tr>)}</tbody>
             </table>
           </div>}

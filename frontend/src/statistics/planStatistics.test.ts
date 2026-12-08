@@ -93,6 +93,14 @@ it('separately tracks an optional operator without matching it by NodeId', () =>
   expect(linkStatus(makeLink(picked, runs, sqlScope, { ...planForm, includeOperator: true }), changed, runs, sqlScope)).toBe('stale');
 });
 
+it('does not link an operator from a replaced plan which reused the same key', () => {
+  const current = named('operator:1', 'Index Seek', { actualRows: '32' });
+  const old = { ...current, actualRows: '9007199254740993' };
+  const s = statement('statement:1', 2, [current]);
+  expect(planEvidence(fileA, s, query(), old)?.operator).toBeNull();
+  expect(planEvidence(fileA, s, query(), current)?.operator?.actualRows).toBe('32');
+});
+
 it('finds time-versus-reads and independent cross-source observations only where both links are valid', () => {
   expect(compare(data()).observations).toEqual([expect.stringContaining('경과시간은 감소했고 논리적 읽기는 증가했습니다')]);
   const evidence = data([[10], [30], [40], [0]], [[20], [12], [20], [2]]);

@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic SQL Server 2022 XSD specimen. Node IDs are intentionally reused in different QueryPlans. -->
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.571" Build="16.0.1000.6">
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtCursor StatementId="3" StatementType="OPEN CURSOR" StatementText="SELECT 'SYNTHETIC_PLAN13B4_STATEMENT'">
+          <CursorPlan>
+            <Operation OperationType="PopulateQuery">
+              <QueryPlan DegreeOfParallelism="1" ExclusiveProfileTimeActive="true">
+                <MissingIndexes>
+                  <MissingIndexGroup Impact="32.5">
+                    <MissingIndex Database="[Synthetic]" Schema="[dbo]" Table="[SYNTHETIC_PLAN13B4_OBJECT]">
+                      <ColumnGroup Usage="EQUALITY"><Column Name="[K]" ColumnId="1"/></ColumnGroup>
+                      <ColumnGroup Usage="INEQUALITY"><Column Name="[J]" ColumnId="2"/></ColumnGroup>
+                      <ColumnGroup Usage="INCLUDE"><Column Name="[V]" ColumnId="3"/></ColumnGroup>
+                    </MissingIndex>
+                  </MissingIndexGroup>
+                </MissingIndexes>
+                <Warnings>
+                  <PlanAffectingConvert ConvertIssue="Seek Plan" Expression="SYNTHETIC_PLAN13B4_WARNING"/>
+                  <MemoryGrantWarning GrantWarningKind="Used More Than Granted" RequestedMemory="4096" GrantedMemory="2048" MaxUsedMemory="3072"/>
+                </Warnings>
+                <MemoryGrantInfo SerialRequiredMemory="512" SerialDesiredMemory="1024" RequiredMemory="512" DesiredMemory="1024"
+                  RequestedMemory="4096" GrantedMemory="2048" MaxUsedMemory="3072" MaxQueryMemory="8192"
+                  LastRequestedMemory="0" GrantWaitTime="2" IsMemoryGrantFeedbackAdjusted="Yes: Stable"/>
+                <OptimizerStatsUsage>
+                  <StatisticsInfo Database="[Synthetic]" Schema="[dbo]" Table="[SYNTHETIC_PLAN13B4_OBJECT]"
+                    Statistics="[SYNTHETIC_PLAN13B4_STATS]" ModificationCount="0" SamplingPercent="0" LastUpdate="2025-01-02T03:04:05"/>
+                  <StatisticsInfo Database="[Synthetic]" Schema="[dbo]" Table="[SYNTHETIC_PLAN13B4_OBJECT]"
+                    Statistics="[SYNTHETIC_PLAN13B4_STATS2]" ModificationCount="4" SamplingPercent="100" LastUpdate="2025-01-03T00:00:00-05:00"/>
+                </OptimizerStatsUsage>
+                <QueryTimeStats CpuTime="19" ElapsedTime="11"/>
+                <RelOp NodeId="0" PhysicalOp="Clustered Index Seek" LogicalOp="Key Lookup" Parallel="false" EstimateRows="40"
+                  EstimateRebinds="0" EstimateRewinds="0" AvgRowSize="8" EstimateCPU="0" EstimateIO="0" EstimatedTotalSubtreeCost="0.5">
+                  <OutputList><ColumnReference Column="K"/></OutputList>
+                  <RunTimeInformation>
+                    <RunTimeCountersPerThread Thread="0" ActualRows="100" ActualRowsRead="200" ActualExecutions="100" ActualEndOfScans="100"
+                      ActualExecutionMode="Row" ActualCPUms="19" ActualElapsedms="11" ActualLogicalReads="500" ActualPhysicalReads="0"
+                      ActualReadAheads="0" ActualScans="0"/>
+                  </RunTimeInformation>
+                  <IndexScan Ordered="true" Lookup="true">
+                    <Object Database="[Synthetic]" Schema="[dbo]" Table="[SYNTHETIC_PLAN13B4_OBJECT]" Index="[SYNTHETIC_PLAN13B4_INDEX]" IndexKind="Clustered"/>
+                    <Predicate><ScalarOperator ScalarString="SYNTHETIC_PLAN13B4_SCALAR"><Const ConstValue="(1)"/></ScalarOperator></Predicate>
+                  </IndexScan>
+                </RelOp>
+                <ParameterList><ColumnReference Column="@SYNTHETIC_PLAN13B4_PARAM" ParameterCompiledValue="(93476451)" ParameterRuntimeValue="(93476452)"/></ParameterList>
+              </QueryPlan>
+            </Operation>
+            <Operation OperationType="FetchQuery">
+              <QueryPlan DegreeOfParallelism="4">
+                <Warnings><ColumnsWithNoStatistics><ColumnReference Column="SYNTHETIC_PLAN13B4_NO_STATS"/></ColumnsWithNoStatistics></Warnings>
+                <MemoryGrantInfo SerialRequiredMemory="0" SerialDesiredMemory="0" RequestedMemory="0" GrantedMemory="0" MaxUsedMemory="0"/>
+                <RelOp NodeId="0" PhysicalOp="Hash Match" LogicalOp="Inner Join" Parallel="true" EstimateRows="10"
+                  EstimateRebinds="0" EstimateRewinds="0" AvgRowSize="8" EstimateCPU="0" EstimateIO="0" EstimatedTotalSubtreeCost="0.25">
+                  <OutputList/>
+                  <Warnings>
+                    <SpillToTempDb SpillLevel="2" SpilledThreadCount="1"/>
+                    <HashSpillDetails GrantedMemoryKb="0" UsedMemoryKb="0" ReadsFromTempDb="0" WritesToTempDb="9007199254740993"/>
+                  </Warnings>
+                  <RunTimeInformation>
+                    <RunTimeCountersPerThread Thread="0" ActualRows="0" ActualRowsRead="0" ActualExecutions="0" ActualEndOfScans="0" ActualExecutionMode="Row"/>
+                    <RunTimeCountersPerThread Thread="4" ActualRows="1000" ActualExecutions="1" ActualEndOfScans="0" ActualExecutionMode="Batch"/>
+                  </RunTimeInformation>
+                  <Hash>
+                    <RelOp NodeId="1" PhysicalOp="Table Scan" LogicalOp="Table Scan" Parallel="false" EstimateRows="2"
+                      EstimateRebinds="0" EstimateRewinds="0" AvgRowSize="8" EstimateCPU="0" EstimateIO="0" EstimatedTotalSubtreeCost="0">
+                      <OutputList/>
+                      <RunTimeInformation><RunTimeCountersPerThread Thread="0" ActualRows="50" ActualExecutions="1" ActualEndOfScans="1"/></RunTimeInformation>
+                      <TableScan Ordered="false"><Object Database="[Synthetic]" Schema="[dbo]" Table="[T1]"/></TableScan>
+                    </RelOp>
+                    <RelOp NodeId="2" PhysicalOp="Table Scan" LogicalOp="Table Scan" Parallel="false" EstimateRows="2"
+                      EstimateRebinds="0" EstimateRewinds="0" AvgRowSize="8" EstimateCPU="0" EstimateIO="0" EstimatedTotalSubtreeCost="0">
+                      <OutputList/>
+                      <TableScan Ordered="false"><Object Database="[Synthetic]" Schema="[dbo]" Table="[T2]"/></TableScan>
+                    </RelOp>
+                  </Hash>
+                </RelOp>
+              </QueryPlan>
+            </Operation>
+          </CursorPlan>
+        </StmtCursor>
+      </Statements>
+    </Batch>
+    <Batch><Statements><StmtUseDb Database="[Synthetic]" StatementId="3" StatementType="USE DATABASE"/></Statements></Batch>
+  </BatchSequence>
+</ShowPlanXML>

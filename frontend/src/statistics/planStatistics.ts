@@ -34,7 +34,7 @@ export function planEvidence(file: object | undefined, statement?: PlanStatement
     counts.set(op.category, (counts.get(op.category) ?? 0) + 1);
     if (op.logicalOp && joins.includes(op.logicalOp)) counts.set(op.logicalOp, (counts.get(op.logicalOp) ?? 0) + 1);
   }
-  if (!selected?.operatorKey || !keys.has(selected.operatorKey)) selected = null;
+  if (!selected?.operatorKey || !operators.includes(selected)) selected = null;
   const cpu = safeCounter(query?.timeStats?.cpuTimeMs);
   const elapsed = safeCounter(query?.timeStats?.elapsedTimeMs);
   const diagnosticCounts = query && statement.diagnostics

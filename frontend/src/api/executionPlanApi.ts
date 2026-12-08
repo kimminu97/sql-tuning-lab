@@ -70,6 +70,7 @@ export interface PlanOperator {
     actualReadAheads?: string | null;
     actualRebinds?: string | null;
     actualRewinds?: string | null;
+    actualScans?: string | null;
   }[];
 }
 
@@ -156,7 +157,7 @@ export interface PlanStatement {
   xmlStatementCompId?: number | null;
   queryPlans?: QueryPlan[];
   operators: PlanOperator[];
-  warnings: { nodeId: number | null; kind: string }[];
+  warnings: { nodeId: number | null; kind: string; planKey?: string; operatorKey?: string }[];
   diagnostics?: PlanDiagnostic[];
   cardinalityHoldCounts?: Record<string, number>;
   missingIndexes: MissingIndex[];

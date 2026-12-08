@@ -4,6 +4,7 @@ import { statisticsLimits, statisticsWorkflow } from './statistics-workflow.mjs'
 import { checkCorrelation, checkCorrelationRace } from './correlation-workflow.mjs';
 import { conversionScale, conversionWorkflow } from './conversion-workflow.mjs';
 import { planDiagnosticsScale, planDiagnosticsWorkflow, publicPlanDiagnostics } from './plan-diagnostics-workflow.mjs';
+import { finalPlanAccuracy } from './plan-final-accuracy-workflow.mjs';
 import { measureDenseDiagnostics, verifyGoldenNavigation } from './validation-workflow.mjs';
 import { searchPredicateScale, searchPredicateWorkflow } from './search-predicate-workflow.mjs';
 import { findingPagesWorkflow, sharedFindingLocations } from './finding-pages-workflow.mjs';
@@ -37,7 +38,7 @@ after(async () => {
   if (!stack) return;
   try {
     // This suite sends synthetic source only. Neither transfer bodies nor parse errors may be logged with it.
-    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|SYNTHETIC_PRIVATE_INDEX11|PROCEDURE_PRIVATE_|REWRITE_PRIVATE_|SCHEMA_PRIVATE_|INTEGRATED_PRIVATE_|88776611|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
+    assert.doesNotMatch(stack.apiLog(), /E2E_PRIVATE_|SYNTHETIC_PRIVATE_PLAN10B|SYNTHETIC_PRIVATE_PLAN10C|SYNTHETIC_PRIVATE_INDEX11|SYNTHETIC_PLAN13B4_|9347645[12]|PROCEDURE_PRIVATE_|REWRITE_PRIVATE_|SCHEMA_PRIVATE_|INTEGRATED_PRIVATE_|88776611|synthetic_private_value|<ShowPlanXML|ParameterCompiledValue=/i);
   } finally { await stack.stop(); }
 });
 const e2e = (name, scenario, viewport) => test(name, { timeout: 60_000 }, t => withPage(stack, (page, context) =>
@@ -365,6 +366,7 @@ e2e('67 integrated statement link removal and independent index evidence', integ
 e2e('68 integrated compared plans, SSMS and metric directions', integratedMeasurements);
 e2e('69 integrated pagination, safe reports and project restore', page => integratedExport(stack, page));
 e2e('70 changing and removing the target database invalidates both rewrite surfaces', integratedRewriteTargetDatabase);
+e2e('71 independent QueryPlan warning ownership, incomplete cardinality and private exports', finalPlanAccuracy);
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

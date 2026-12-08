@@ -8,7 +8,7 @@ import { IndexReviewPanel, type IndexNavigation } from './IndexReviewPanel';
 import { MissingIndexRecords } from './MissingIndexRecords';
 import type { PlanUpload, ReviewedOperator } from '../useSqlPlanLinks';
 
-const runtimeLabels = { present: '런타임 카운터 포함', absent: '런타임 정보 없음', unknown: '계획 구분 불가' };
+const runtimeLabels = { present: '런타임 정보 포함', absent: '런타임 정보 없음', unknown: '계획 구분 불가' };
 const pageSize = 50;
 type ViewMode = 'list' | 'tree' | 'graph';
 export type PlanNavigation = { planStatementKey: string; destination?: 'plan' | 'bottleneck' | 'index';
@@ -37,6 +37,7 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview, target
     const op = operatorsByKey.get(key);
     return op ? [op] : [];
   }) : statement.operators, [plan, operatorsByKey, statement.operators]);
+  const warnings = plan ? statement.warnings.filter(item => !item.planKey || item.planKey === plan.planKey) : statement.warnings;
   const hasTree = !!plan?.rootOperatorKeys.length;
   const showGraph = mode === 'graph' && !!plan;
   const showTree = mode === 'tree' && hasTree;
@@ -125,9 +126,10 @@ function StatementDetails({ statement, mode, setMode, reviewed, onReview, target
         {start + 1}–{Math.min(start + pageSize, operators.length)}
         <button type="button" disabled={start + pageSize >= operators.length} onClick={() => setPage(page + 1)}>다음 연산자</button>
       </div>}
-      <h3>XML 경고 ({statement.warnings.length})</h3>
-      <ul>{statement.warnings.map((warning, i) => <li key={i}>
-        {warning.nodeId == null ? '문장 또는 노드 번호 미기록' : `노드 ${warning.nodeId}`} · {warning.kind}
+      <h3>XML 경고 ({warnings.length})</h3>
+      <ul>{warnings.map((warning, i) => <li key={i}>
+        {warning.nodeId != null ? `노드 ${warning.nodeId}` : warning.operatorKey ? '노드 번호 미기록' :
+          warning.planKey ? 'QueryPlan' : '문장 범위'} · {warning.kind}
       </li>)}</ul>
       <h3>Missing Index 참고 항목 ({statement.missingIndexes.length})</h3>
       <MissingIndexRecords entries={statement.missingIndexes} />
@@ -166,7 +168,8 @@ function PlanSummary({ result, navigation, reviewed, onReview, linkedDiagnostics
     const index = result.statements.findIndex(item => item.statementKey === diagnostic.statementKey);
     if (index < 0) return;
     setSelected(index);
-    const navigateQuery = diagnostic.planKey && (diagnostic.operatorKey || diagnostic.evidenceScope === 'query-plan');
+    const navigateQuery = diagnostic.planKey && (diagnostic.operatorKey || diagnostic.evidenceScope === 'query-plan' ||
+      (result.statements[index].queryPlans?.length ?? 0) > 1);
     openTarget(diagnostic.operatorKey, navigateQuery ? diagnostic.planKey : undefined);
   }
   function openIndexTarget(target: IndexNavigation) {

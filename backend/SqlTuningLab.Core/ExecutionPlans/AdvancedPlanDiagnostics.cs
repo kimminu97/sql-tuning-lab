@@ -85,7 +85,7 @@ internal static class AdvancedPlanDiagnostics
     }
 
     internal static bool CompletedRoot(PlanOperator root) =>
-        root.WorkerCounters.Any(worker => Value(worker.ActualExecutions) > 0) &&
+        root.ActualExecutions is not null && root.WorkerCounters.Any(worker => Value(worker.ActualExecutions) > 0) &&
         root.WorkerCounters.All(worker => Value(worker.ActualExecutions) is decimal count &&
             (count == 0 || Value(worker.ActualEndOfScans) >= count));
 
@@ -125,19 +125,22 @@ internal static class AdvancedPlanDiagnostics
             ((string?)element.Element(Ns + "IndexScan")?.Attribute("Lookup"))?.Trim() is "true" or "1" ? "Key Lookup" : null;
     }
 
-    public static void ReadLookup(XElement element, PlanStatement statement, PlanQuery plan, PlanOperator op, PlanOperator? parent)
+    public static void ReadLookup(PlanStatement statement, PlanQuery plan, PlanOperator op, PlanOperator? parent, bool planInProgress)
     {
-        var worker = op.WorkerCounters.Count == 1 && op.WorkerCounters[0] is { Thread: 0, BrickId: null } single &&
-            ((string?)element.Attribute("Parallel"))?.Trim() is "false" or "0" ? single : null;
+        var worker = op.SerialRuntime ? op.WorkerCounters[0] : null;
         var executions = Value(worker?.ActualExecutions);
-        var hold = op.CounterCount == 0 ? "runtime-absent" : worker is null ? "worker-scope" :
-            executions == 0 ? "zero-executions" : !executions.HasValue || worker.ActualRows is null ||
-            worker.ActualLogicalReads is null ? "missing-values" : null;
+        var scans = Value(worker?.ActualEndOfScans);
+        var basisHold = op.CounterCount == 0 ? "runtime-absent" : worker is null ? "worker-scope" :
+            !executions.HasValue ? "missing-values" : executions == 0 ? "zero-executions" :
+            !scans.HasValue ? "missing-end-scans" : scans < executions ? "scan-progress" :
+            planInProgress ? "plan-progress" : null;
+        var hold = basisHold ?? (worker?.ActualRows is null || worker.ActualLogicalReads is null ? "missing-values" : null);
         Add(statement, plan, op, "PLAN005", "Lookup 접근 기록 검토", "lookup", "lookup-operator", "recorded",
             "RelOp에 Lookup 접근 방식이 기록됐습니다.", LookupSteps, LookupLimits,
             lookup: new(op.Category, worker?.ActualExecutions, worker?.ActualRows, worker?.ActualRowsRead,
                 worker?.ActualLogicalReads, worker?.ActualPhysicalReads, worker?.ActualReadAheads,
-                Divide(Value(worker?.ActualRows), executions), Divide(Value(worker?.ActualLogicalReads), executions),
+                basisHold is null ? Divide(Value(worker?.ActualRows), executions) : null,
+                basisHold is null ? Divide(Value(worker?.ActualLogicalReads), executions) : null,
                 hold, parent?.PhysicalOp == "Nested Loops" ? parent.OperatorKey : null));
     }
 

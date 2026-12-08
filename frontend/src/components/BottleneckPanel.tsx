@@ -63,6 +63,7 @@ function CandidateDetails({ candidate }: { candidate: BottleneckCandidate }) {
         <div>논리 {worker.actualLogicalReads ?? '미기록'} · 물리 {worker.actualPhysicalReads ?? '미기록'} · 미리 읽기 {worker.actualReadAheads ?? '미기록'} 페이지</div>
         <div>읽은 행 {worker.actualRowsRead ?? '미기록'} · 반환 행 {worker.actualRows ?? '미기록'} · 실행 {worker.actualExecutions ?? '미기록'} 회</div>
         <div>재바인드 {worker.actualRebinds ?? '미기록'} · 되감기 {worker.actualRewinds ?? '미기록'} · 스캔 종료 {worker.actualEndOfScans ?? '미기록'} 회</div>
+        <div>실제 스캔 {worker.actualScans ?? '미기록'} 회</div>
       </li>)}</ul>
       {workers.length > 20 && <div className="plan-pages">
         <button type="button" disabled={workerPage === 0} onClick={() => setWorkerPage(workerPage - 1)}>이전 작업자</button>

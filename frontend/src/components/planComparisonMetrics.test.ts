@@ -90,3 +90,13 @@ test('labels both unavailable sides without substituting zero', () => {
     before: null, after: null, change: '비교 보류 · 양쪽 미기록',
   });
 });
+
+test('holds differences when the legacy preview ratio has no scan completion evidence', () => {
+  const partial = { ...operator, actualEndOfScans: null, cardinalityHoldReason: 'missing-end-scans',
+    workerCounters: [{ ...operator.workerCounters![0], actualEndOfScans: null }] };
+  const result = operatorMetrics(operator, partial);
+  expect(result.basis).toContain('스캔 종료');
+  expect(result.rows.find(row => row.label === '실제 행 합계')).toMatchObject({
+    before: '0', after: '0', change: '비교 보류',
+  });
+});
