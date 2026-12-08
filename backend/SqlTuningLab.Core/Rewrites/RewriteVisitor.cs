@@ -143,7 +143,7 @@ internal sealed partial class RewriteVisitor : TSqlFragmentVisitor
             }
             Offer(group, new RewritePlan("SQL011", "optional-null", owner, select, owner,
                 () => MakeBranch(root, where, branch, group, match),
-                [Binding, Comparison, new("RequiresExecutionContext", "같은 파라미터·세션 설정과 결과 스키마가 유지되는 배치인지 확인하세요.")],
+                [Binding, Comparison, new("RequiresExecutionContext", "같은 파라미터·세션 설정에서 결과 집합과 스키마, 후속 @@ROWCOUNT·@@ERROR 사용을 확인하세요.")],
                 ["두 SELECT를 함께 유지보수해야 합니다. 컴파일 및 오류 시점과 계획 캐시는 달라질 수 있습니다.",
                  "SQL Server 2025의 OPPO 적격성과 실제 적용 여부를 기존 실행계획으로 확인하세요."]) { Operands = [match.Column] });
         }

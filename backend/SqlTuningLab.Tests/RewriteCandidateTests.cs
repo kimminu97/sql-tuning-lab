@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.SqlServer.TransactSql.ScriptDom;
 using SqlTuningLab.Core;
 using SqlTuningLab.Core.Rewrites;
+using SqlTuningLab.Core.Schema;
 using Xunit;
 
 public sealed class RewriteCandidateTests
@@ -143,6 +144,75 @@ public sealed class RewriteCandidateTests
 
 public sealed class RewriteApiTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
 {
+    [Fact]
+    public async Task HoldsKnownNullableWithPartialSchemaRegardlessOfClientAssessment()
+    {
+        const string marker = "REWRITE_PRIVATE_OUTER";
+        const string ddl = "CREATE TABLE dbo.REWRITE_PRIVATE_OUTER(K int NULL);";
+        const string edit = "A.K NOT IN (SELECT B.K FROM dbo.B B)";
+        const string sql = "SELECT A.K FROM dbo.REWRITE_PRIVATE_OUTER A WHERE " + edit + ";";
+        var schema = new SchemaUse(SchemaInput.Import("ddl", ddl), DefaultSchema: "dbo");
+        var logger = new ExecutionPlanApiTests.RecordingLogger();
+        await using var host = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logger)));
+        using var client = host.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/analyze/rewrite", new
+        {
+            sql, dialect = "tsql", pattern = "not-in-exists", schema,
+            sourceStart = sql.IndexOf(edit, StringComparison.Ordinal), sourceLength = edit.Length,
+            schemaAssessment = new { state = "satisfied" }
+        });
+        response.EnsureSuccessStatusCode();
+        var result = Assert.IsType<RewritePreview>(await response.Content.ReadFromJsonAsync<RewritePreview>());
+        Assert.Equal("schema-precondition", result.Reason);
+        Assert.Null(result.CandidateSql);
+        Assert.Null(result.CandidateStatement);
+        var check = Assert.Single(result.SchemaAssessment!.Requirements, row => row.Code == "RequiresNonNullableOperand");
+        Assert.Equal("not-satisfied", check.State);
+        Assert.Equal("possible-null", check.Reason);
+        Assert.DoesNotContain(logger.Messages, message => message.Contains(marker, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RechecksTheSuppliedStatementAndExactPatternRange()
+    {
+        const string first = "SELECT Id FROM dbo.FirstT WHERE YEAR(D)=2026;";
+        const string second = "SELECT Id FROM dbo.SecondT WHERE YEAR(D)=2026;";
+        const string edit = "YEAR(D)=2026";
+        const string sql = first + "\r\nGO\r\n" + second;
+        var start = sql.LastIndexOf(edit, StringComparison.Ordinal);
+        using var client = factory.CreateClient();
+
+        var valid = await Request(sql, "year-range", start, edit.Length);
+        Assert.Equal("passed", valid.Validation);
+        Assert.Equal(second, valid.OriginalStatement);
+        Assert.Equal(start, valid.Range!.SourceStart);
+        Assert.DoesNotContain("FirstT", valid.CandidateStatement);
+
+        var changed = sql[..start] + "MONTH(D)=1;";
+        foreach (var rejected in new[]
+        {
+            await Request(sql, "or-in", start, edit.Length),
+            await Request(sql, "year-range", start + 1, edit.Length - 1),
+            await Request(sql, "year-range", start, edit.Length - 1),
+            await Request(changed, "year-range", start, "MONTH(D)=1".Length)
+        })
+        {
+            Assert.Equal("stale-or-unsupported", rejected.Reason);
+            Assert.Null(rejected.CandidateStatement);
+        }
+
+        async Task<RewritePreview> Request(string source, string pattern, int offset, int length)
+        {
+            using var response = await client.PostAsJsonAsync("/api/analyze/rewrite", new
+            {
+                sql = source, dialect = "tsql", pattern, sourceStart = offset, sourceLength = length
+            });
+            response.EnsureSuccessStatusCode();
+            return Assert.IsType<RewritePreview>(await response.Content.ReadFromJsonAsync<RewritePreview>());
+        }
+    }
+
     [Fact]
     public async Task KeepsTheLegacyResponseAndUsesOnlyExplicitLocalPreview()
     {

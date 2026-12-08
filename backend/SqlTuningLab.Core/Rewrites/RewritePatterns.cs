@@ -115,7 +115,7 @@ internal sealed partial class RewriteVisitor
                 OrderByClause: null, OffsetClause: null, ForClause: null
             } inner || Column(right) is null ||
             SingleFrom(inner) is not { Alias: { } innerAlias } ||
-            innerAlias.Value.Equals(outerAlias.Value, StringComparison.OrdinalIgnoreCase) || !Qualified(right, innerAlias) ||
+            CouldShadow(innerAlias, outerAlias) || !Qualified(right, innerAlias) ||
             inner.WhereClause is { SearchCondition: var filter } && !LocalFilter(filter, innerAlias))
         {
             Hold("SQL004", original, "binding-or-subquery");
@@ -140,6 +140,12 @@ internal sealed partial class RewriteVisitor
 
     private static bool Qualified(ColumnReferenceExpression column, Identifier alias) =>
         column.MultiPartIdentifier.Identifiers is [var qualifier, _] && qualifier.Value == alias.Value;
+
+    // Moving the outer reference into the inner query must not introduce a plausible alias match.
+    private static bool CouldShadow(Identifier inner, Identifier outer) =>
+        inner.Value.Equals(outer.Value, StringComparison.OrdinalIgnoreCase) ||
+        CultureInfo.InvariantCulture.CompareInfo.Compare(inner.Value, outer.Value,
+            CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth) == 0;
 
     private static bool LocalFilter(BooleanExpression expression, Identifier alias) => Plain(expression) switch
     {

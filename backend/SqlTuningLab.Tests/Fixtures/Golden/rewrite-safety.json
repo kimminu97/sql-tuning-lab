@@ -1,0 +1,1160 @@
+[
+  {
+    "id": "year-boundary-1753",
+    "rule": "SQL002",
+    "pattern": "year-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=1753;",
+    "edit": "YEAR(D)=1753",
+    "expected": "(D >= '17530101' AND D < '17540101')",
+    "ddl": "CREATE TABLE dbo.T (D datetime NOT NULL, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresObjectBinding","state":"satisfied"},{"code":"RequiresColumnType","state":"satisfied"}]
+  },
+  {
+    "id": "year-boundary-9998",
+    "rule": "SQL002",
+    "pattern": "year-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=9998;",
+    "edit": "YEAR(D)=9998",
+    "expected": "(D >= '99980101' AND D < '99990101')",
+    "ddl": "CREATE TABLE dbo.T (D datetime2(7) NULL, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresColumnType","state":"satisfied"}]
+  },
+  {
+    "id": "year-2079-small",
+    "rule": "SQL002",
+    "pattern": "year-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2079;",
+    "edit": "YEAR(D)=2079",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (D smalldatetime, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}],
+    "blocked": true
+  },
+  {
+    "id": "year-no-schema",
+    "rule": "SQL002",
+    "pattern": "year-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2026;",
+    "edit": "YEAR(D)=2026",
+    "expected": "(D >= '20260101' AND D < '20270101')"
+  },
+  {
+    "id": "leap-2024",
+    "rule": "SQL002",
+    "pattern": "month-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2024 AND MONTH(D)=2;",
+    "edit": "YEAR(D)=2024 AND MONTH(D)=2",
+    "expected": "(D >= '20240201' AND D < '20240301')",
+    "ddl": "CREATE TABLE dbo.T (D date, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresValueRange","state":"satisfied"}]
+  },
+  {
+    "id": "common-1900",
+    "rule": "SQL002",
+    "pattern": "month-range",
+    "sql": "SELECT Id FROM dbo.T WHERE MONTH(D)=2 AND YEAR(D)=1900;",
+    "edit": "MONTH(D)=2 AND YEAR(D)=1900",
+    "expected": "(D >= '19000201' AND D < '19000301')",
+    "ddl": "CREATE TABLE dbo.T (D smalldatetime, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresValueRange","state":"satisfied"}]
+  },
+  {
+    "id": "leap-2000",
+    "rule": "SQL002",
+    "pattern": "month-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2000 AND MONTH(D)=2;",
+    "edit": "YEAR(D)=2000 AND MONTH(D)=2",
+    "expected": "(D >= '20000201' AND D < '20000301')",
+    "ddl": "CREATE TABLE dbo.T (D datetime, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresValueRange","state":"satisfied"}]
+  },
+  {
+    "id": "year-rollover",
+    "rule": "SQL002",
+    "pattern": "month-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2026 AND MONTH(D)=12;",
+    "edit": "YEAR(D)=2026 AND MONTH(D)=12",
+    "expected": "(D >= '20261201' AND D < '20270101')",
+    "ddl": "CREATE TABLE dbo.T (D datetime2, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresValueRange","state":"satisfied"}]
+  },
+  {
+    "id": "first-date",
+    "rule": "SQL002",
+    "pattern": "cast-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CAST(D AS date)='00010101';",
+    "edit": "CAST(D AS date)='00010101'",
+    "expected": "(D >= '00010101' AND D < '00010102')",
+    "ddl": "CREATE TABLE dbo.T (D date, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresValueRange","state":"satisfied"}]
+  },
+  {
+    "id": "datetime-lower-bound",
+    "rule": "SQL002",
+    "pattern": "cast-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CAST(D AS date)='17521231';",
+    "edit": "CAST(D AS date)='17521231'",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (D datetime, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"date-out-of-range"}],
+    "blocked": true
+  },
+  {
+    "id": "small-final-allowed",
+    "rule": "SQL002",
+    "pattern": "convert-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CONVERT(date,D)='20790605';",
+    "edit": "CONVERT(date,D)='20790605'",
+    "expected": "(D >= '20790605' AND D < '20790606')",
+    "ddl": "CREATE TABLE dbo.T (D smalldatetime, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresValueRange","state":"satisfied"}]
+  },
+  {
+    "id": "small-final-day",
+    "rule": "SQL002",
+    "pattern": "cast-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CAST(D AS date)='20790606';",
+    "edit": "CAST(D AS date)='20790606'",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (D smalldatetime, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresValueRange","state":"not-satisfied","reason":"date-out-of-range"}],
+    "blocked": true
+  },
+  {
+    "id": "small-month-too-late",
+    "rule": "SQL002",
+    "pattern": "month-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2079 AND MONTH(D)=6;",
+    "edit": "YEAR(D)=2079 AND MONTH(D)=6",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (D smalldatetime, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"date-out-of-range"}],
+    "blocked": true
+  },
+  {
+    "id": "date-offset",
+    "rule": "SQL002",
+    "pattern": "cast-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CAST(D AS date)=N'20261208';",
+    "edit": "CAST(D AS date)=N'20261208'",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (D datetimeoffset, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}],
+    "blocked": true
+  },
+  {
+    "id": "date-time",
+    "rule": "SQL002",
+    "pattern": "cast-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CAST(D AS date)='20261208';",
+    "edit": "CAST(D AS date)='20261208'",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (D time, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}],
+    "blocked": true
+  },
+  {
+    "id": "date-char",
+    "rule": "SQL002",
+    "pattern": "cast-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CAST(D AS date)='20261208';",
+    "edit": "CAST(D AS date)='20261208'",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (D char(8), Id int NOT NULL);",
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}],
+    "blocked": true
+  },
+  {
+    "id": "date-varchar",
+    "rule": "SQL002",
+    "pattern": "convert-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CONVERT(date,D)='20261208';",
+    "edit": "CONVERT(date,D)='20261208'",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (D varchar(8), Id int NOT NULL);",
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}],
+    "blocked": true
+  },
+  {
+    "id": "date-code-int",
+    "rule": "SQL002",
+    "pattern": "cast-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CAST(D AS date)='20261208';",
+    "edit": "CAST(D AS date)='20261208'",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (D int, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}],
+    "blocked": true
+  },
+  {
+    "id": "date-alias",
+    "rule": "SQL002",
+    "pattern": "cast-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CAST(D AS date)='20261208';",
+    "edit": "CAST(D AS date)='20261208'",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (D dbo.LocalDate, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"alias-type-outside-policy"}],
+    "blocked": true
+  },
+  {
+    "id": "year-9999",
+    "rule": "SQL002",
+    "pattern": "year-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=9999;",
+    "edit": "YEAR(D)=9999",
+    "expected": null
+  },
+  {
+    "id": "month-9999-dec",
+    "rule": "SQL002",
+    "pattern": "month-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=9999 AND MONTH(D)=12;",
+    "edit": "YEAR(D)=9999 AND MONTH(D)=12",
+    "expected": null
+  },
+  {
+    "id": "month-zero",
+    "rule": "SQL002",
+    "pattern": "month-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2026 AND MONTH(D)=0;",
+    "edit": "YEAR(D)=2026 AND MONTH(D)=0",
+    "expected": null
+  },
+  {
+    "id": "month-13",
+    "rule": "SQL002",
+    "pattern": "month-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2026 AND MONTH(D)=13;",
+    "edit": "YEAR(D)=2026 AND MONTH(D)=13",
+    "expected": null
+  },
+  {
+    "id": "month-or",
+    "rule": "SQL002",
+    "pattern": "month-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2026 OR MONTH(D)=1;",
+    "edit": "YEAR(D)=2026 OR MONTH(D)=1",
+    "expected": null
+  },
+  {
+    "id": "month-other-column",
+    "rule": "SQL002",
+    "pattern": "month-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2026 AND MONTH(OtherDate)=1;",
+    "edit": "YEAR(D)=2026 AND MONTH(OtherDate)=1",
+    "expected": null
+  },
+  {
+    "id": "month-different-alias",
+    "rule": "SQL002",
+    "pattern": "month-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(A.D)=2026 AND MONTH(B.D)=1;",
+    "edit": "YEAR(A.D)=2026 AND MONTH(B.D)=1",
+    "expected": null
+  },
+  {
+    "id": "style-explicit",
+    "rule": "SQL002",
+    "pattern": "convert-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CONVERT(date,D,112)='20261208';",
+    "edit": "CONVERT(date,D,112)='20261208'",
+    "expected": null
+  },
+  {
+    "id": "date-invalid",
+    "rule": "SQL002",
+    "pattern": "cast-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CAST(D AS date)='20230229';",
+    "edit": "CAST(D AS date)='20230229'",
+    "expected": null
+  },
+  {
+    "id": "date-ambiguous",
+    "rule": "SQL002",
+    "pattern": "cast-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CAST(D AS date)='03/04/26';",
+    "edit": "CAST(D AS date)='03/04/26'",
+    "expected": null
+  },
+  {
+    "id": "date-two-digit",
+    "rule": "SQL002",
+    "pattern": "cast-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CAST(D AS date)='261208';",
+    "edit": "CAST(D AS date)='261208'",
+    "expected": null
+  },
+  {
+    "id": "date-terminal",
+    "rule": "SQL002",
+    "pattern": "cast-date",
+    "sql": "SELECT Id FROM dbo.T WHERE CAST(D AS date)='99991231';",
+    "edit": "CAST(D AS date)='99991231'",
+    "expected": null
+  },
+  {
+    "id": "date-mixed-blocks",
+    "rule": "SQL002",
+    "pattern": "month-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2026 AND EXISTS (SELECT 1 FROM dbo.U WHERE MONTH(D)=1);",
+    "edit": "YEAR(D)=2026 AND EXISTS (SELECT 1 FROM dbo.U WHERE MONTH(D)=1)",
+    "expected": null
+  },
+  {
+    "id": "anti-bound",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B)",
+    "expected": "(NOT EXISTS (SELECT 1 FROM dbo.B B WHERE B.K = A.K))",
+    "ddl": "CREATE TABLE dbo.A(K int NOT NULL); CREATE TABLE dbo.B(K int NOT NULL);",
+    "requirements": [{"code":"RequiresObjectBinding","state":"satisfied"},{"code":"RequiresNonNullableOperand","state":"satisfied"},{"code":"RequiresCompatibleComparison","state":"satisfied"},{"code":"RequiresExecutionContext","state":"unknown"}]
+  },
+  {
+    "id": "anti-outer-null",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B)",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.A(K int NULL); CREATE TABLE dbo.B(K int NOT NULL);",
+    "requirements": [{"code":"RequiresNonNullableOperand","state":"not-satisfied","reason":"possible-null"}],
+    "blocked": true
+  },
+  {
+    "id": "anti-inner-null",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B)",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.A(K int NOT NULL); CREATE TABLE dbo.B(K int NULL);",
+    "requirements": [{"code":"RequiresNonNullableOperand","state":"not-satisfied","reason":"possible-null"}],
+    "blocked": true
+  },
+  {
+    "id": "anti-unknown-inner-known-null",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B)",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.A(K int NULL);",
+    "requirements": [{"code":"RequiresObjectBinding","state":"unknown"},{"code":"RequiresNonNullableOperand","state":"not-satisfied","reason":"possible-null"}],
+    "blocked": true
+  },
+  {
+    "id": "anti-unknown-outer-known-null",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B)",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.B(K int NULL);",
+    "requirements": [{"code":"RequiresObjectBinding","state":"unknown"},{"code":"RequiresNonNullableOperand","state":"not-satisfied","reason":"possible-null"}],
+    "blocked": true
+  },
+  {
+    "id": "anti-unknown-inner-conditional",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B)",
+    "expected": "(NOT EXISTS (SELECT 1 FROM dbo.B B WHERE B.K = A.K))",
+    "ddl": "CREATE TABLE dbo.A(K int NOT NULL);",
+    "requirements": [{"code":"RequiresObjectBinding","state":"unknown"},{"code":"RequiresNonNullableOperand","state":"unknown"}]
+  },
+  {
+    "id": "anti-unknown-null",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B)",
+    "expected": "(NOT EXISTS (SELECT 1 FROM dbo.B B WHERE B.K = A.K))",
+    "ddl": "CREATE TABLE dbo.A(K int); CREATE TABLE dbo.B(K int NOT NULL);",
+    "requirements": [{"code":"RequiresNonNullableOperand","state":"unknown"}]
+  },
+  {
+    "id": "anti-conflict",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B)",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.A(K int NOT NULL); CREATE TABLE dbo.B(K int NOT NULL); DROP TABLE dbo.B;",
+    "requirements": [{"code":"RequiresObjectBinding","state":"conflicting-evidence"},{"code":"RequiresNonNullableOperand","state":"conflicting-evidence"}],
+    "blocked": true
+  },
+  {
+    "id": "anti-types-differ",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B)",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.A(K int NOT NULL); CREATE TABLE dbo.B(K bigint NOT NULL);",
+    "requirements": [{"code":"RequiresCompatibleComparison","state":"not-satisfied","reason":"comparison-type-mismatch"}],
+    "blocked": true
+  },
+  {
+    "id": "anti-string-collation",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B)",
+    "expected": "(NOT EXISTS (SELECT 1 FROM dbo.B B WHERE B.K = A.K))",
+    "ddl": "CREATE TABLE dbo.A(K varchar(8) COLLATE Latin1_General_100_CI_AS NOT NULL); CREATE TABLE dbo.B(K varchar(8) COLLATE Latin1_General_100_BIN2 NOT NULL);",
+    "requirements": [{"code":"RequiresCompatibleComparison","state":"unknown","reason":"collation-unconfirmed"}]
+  },
+  {
+    "id": "anti-parenthesizes-local-or",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B WHERE B.K=1 OR B.K=2);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B WHERE B.K=1 OR B.K=2)",
+    "expected": "(NOT EXISTS (SELECT 1 FROM dbo.B B WHERE (B.K=1 OR B.K=2) AND B.K = A.K))"
+  },
+  {
+    "id": "anti-distinct",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT DISTINCT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT DISTINCT B.K FROM dbo.B B)",
+    "expected": "(NOT EXISTS (SELECT 1 FROM dbo.B B WHERE B.K = A.K))"
+  },
+  {
+    "id": "anti-same-alias",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT A.K FROM dbo.B A);",
+    "edit": "A.K NOT IN (SELECT A.K FROM dbo.B A)",
+    "expected": null
+  },
+  {
+    "id": "anti-like-accent-alias",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT [Café].K FROM dbo.A AS [Café] WHERE [Café].K NOT IN (SELECT [Cafe].K FROM dbo.B AS [Cafe]);",
+    "edit": "[Café].K NOT IN (SELECT [Cafe].K FROM dbo.B AS [Cafe])",
+    "expected": null
+  },
+  {
+    "id": "anti-like-width-alias",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT [Ａ].K FROM dbo.B AS [Ａ]);",
+    "edit": "A.K NOT IN (SELECT [Ａ].K FROM dbo.B AS [Ａ])",
+    "expected": null
+  },
+  {
+    "id": "anti-inner-unqualified",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT K FROM dbo.B B)",
+    "expected": null
+  },
+  {
+    "id": "anti-correlated-filter",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B WHERE B.K=A.K);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B WHERE B.K=A.K)",
+    "expected": null
+  },
+  {
+    "id": "anti-top",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT TOP (1) B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT TOP (1) B.K FROM dbo.B B)",
+    "expected": null
+  },
+  {
+    "id": "anti-offset",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B ORDER BY B.K OFFSET 0 ROWS);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B ORDER BY B.K OFFSET 0 ROWS)",
+    "expected": null
+  },
+  {
+    "id": "anti-group",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B GROUP BY B.K HAVING COUNT(*) > 0);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B GROUP BY B.K HAVING COUNT(*) > 0)",
+    "expected": null
+  },
+  {
+    "id": "anti-union",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B UNION SELECT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B UNION SELECT B.K FROM dbo.B B)",
+    "expected": null
+  },
+  {
+    "id": "anti-complex-projection",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT ABS(B.K) FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT ABS(B.K) FROM dbo.B B)",
+    "expected": null
+  },
+  {
+    "id": "anti-nondeterministic",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B WHERE B.K=RAND());",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B WHERE B.K=RAND())",
+    "expected": null
+  },
+  {
+    "id": "anti-multiple-from",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B, dbo.C C);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B, dbo.C C)",
+    "expected": null
+  },
+  {
+    "id": "anti-outer-apply",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A OUTER APPLY (SELECT B.K FROM dbo.B B WHERE B.K=A.K) B WHERE B.K NOT IN (SELECT C.K FROM dbo.B C);",
+    "edit": "B.K NOT IN (SELECT C.K FROM dbo.B C)",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.A(K int NOT NULL); CREATE TABLE dbo.B(K int NOT NULL);",
+    "contextState": "not-satisfied"
+  },
+  {
+    "id": "anti-outer-join",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM dbo.A A LEFT JOIN dbo.B B ON A.K=B.K WHERE B.K NOT IN (SELECT C.K FROM dbo.B C);",
+    "edit": "B.K NOT IN (SELECT C.K FROM dbo.B C)",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.A(K int NOT NULL); CREATE TABLE dbo.B(K int NOT NULL);",
+    "contextState": "not-satisfied"
+  },
+  {
+    "id": "anti-cte",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "WITH Q AS (SELECT X.K FROM dbo.A X) SELECT A.K FROM Q A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM dbo.B B)",
+    "expected": "(NOT EXISTS (SELECT 1 FROM dbo.B B WHERE B.K = A.K))",
+    "query": "SELECT A.K FROM Q A WHERE A.K NOT IN (SELECT B.K FROM dbo.B B)",
+    "ddl": "CREATE TABLE dbo.A(K int NOT NULL); CREATE TABLE dbo.B(K int NOT NULL);",
+    "requirements": [{"code":"RequiresNonNullableOperand","state":"satisfied"},{"code":"RequiresObjectBinding","state":"satisfied"}]
+  },
+  {
+    "id": "anti-derived",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "SELECT A.K FROM (SELECT X.K FROM dbo.A X) A WHERE A.K NOT IN (SELECT C.K FROM dbo.B C);",
+    "edit": "A.K NOT IN (SELECT C.K FROM dbo.B C)",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.A(K int NOT NULL); CREATE TABLE dbo.B(K int NOT NULL);",
+    "contextState": "satisfied"
+  },
+  {
+    "id": "anti-temp",
+    "rule": "SQL004",
+    "pattern": "not-in-exists",
+    "sql": "CREATE TABLE #A(K int NOT NULL); CREATE TABLE #B(K int NULL); SELECT A.K FROM #A A WHERE A.K NOT IN (SELECT B.K FROM #B B);",
+    "edit": "A.K NOT IN (SELECT B.K FROM #B B)",
+    "expected": null,
+    "blocked": true,
+    "ddl": "CREATE TABLE dbo.Opaque(Id int);",
+    "requirements": [{"code":"RequiresNonNullableOperand","state":"not-satisfied"}]
+  },
+  {
+    "id": "or-int-max-duplicates",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K=0 OR K=2147483647 OR K=0;",
+    "edit": "K=0 OR K=2147483647 OR K=0",
+    "expected": "(K IN (0, 2147483647, 0))",
+    "ddl": "CREATE TABLE dbo.T (K int NULL, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresCompatibleComparison","state":"satisfied"}]
+  },
+  {
+    "id": "or-leading-zero-int",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE 001=K OR K=2 OR K=003;",
+    "edit": "001=K OR K=2 OR K=003",
+    "expected": "(K IN (1, 2, 3))",
+    "ddl": "CREATE TABLE dbo.T (K bigint, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresCompatibleComparison","state":"satisfied"}]
+  },
+  {
+    "id": "or-string-length-space",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K='001' OR K='A ' OR K='longer';",
+    "edit": "K='001' OR K='A ' OR K='longer'",
+    "expected": "(K IN ('001', 'A ', 'longer'))",
+    "ddl": "CREATE TABLE dbo.T (K varchar(20) COLLATE Latin1_General_100_BIN2, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresCompatibleComparison","state":"unknown"}]
+  },
+  {
+    "id": "or-unicode-escaped",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K=N'가' OR K=N'이''름' OR K=N'🚀';",
+    "edit": "K=N'가' OR K=N'이''름' OR K=N'🚀'",
+    "expected": "(K IN (N'가', N'이''름', N'🚀'))"
+  },
+  {
+    "id": "or-int-min",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K=-2147483648 OR K=0 OR K=1;",
+    "edit": "K=-2147483648 OR K=0 OR K=1",
+    "expected": null
+  },
+  {
+    "id": "or-outside-int",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K=1 OR K=2147483648 OR K=3;",
+    "edit": "K=1 OR K=2147483648 OR K=3",
+    "expected": null
+  },
+  {
+    "id": "or-bigint-size",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K=1 OR K=9223372036854775807 OR K=3;",
+    "edit": "K=1 OR K=9223372036854775807 OR K=3",
+    "expected": null
+  },
+  {
+    "id": "or-decimal",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K=1.1 OR K=2.20 OR K=3.330;",
+    "edit": "K=1.1 OR K=2.20 OR K=3.330",
+    "expected": null
+  },
+  {
+    "id": "or-string-mixed",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K='a' OR K=N'b' OR K='c';",
+    "edit": "K='a' OR K=N'b' OR K='c'",
+    "expected": null
+  },
+  {
+    "id": "or-collation",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K='a' COLLATE Latin1_General_100_CI_AS OR K='b' OR K='c';",
+    "edit": "K='a' COLLATE Latin1_General_100_CI_AS OR K='b' OR K='c'",
+    "expected": null
+  },
+  {
+    "id": "or-column-collation",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K COLLATE Latin1_General_100_CI_AS='a' OR K='b' OR K='c';",
+    "edit": "K COLLATE Latin1_General_100_CI_AS='a' OR K='b' OR K='c'",
+    "expected": null
+  },
+  {
+    "id": "or-null",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K=1 OR K=NULL OR K=2;",
+    "edit": "K=1 OR K=NULL OR K=2",
+    "expected": null
+  },
+  {
+    "id": "or-variable",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K=1 OR K=@p OR K=2;",
+    "edit": "K=1 OR K=@p OR K=2",
+    "expected": null
+  },
+  {
+    "id": "or-function",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K=1 OR K=ABS(2) OR K=3;",
+    "edit": "K=1 OR K=ABS(2) OR K=3",
+    "expected": null
+  },
+  {
+    "id": "or-other-column",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE A.K=1 OR B.K=2 OR A.K=3;",
+    "edit": "A.K=1 OR B.K=2 OR A.K=3",
+    "expected": null
+  },
+  {
+    "id": "or-and-mix",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT Id FROM dbo.T WHERE K=1 OR K=2 AND Id=0 OR K=3;",
+    "edit": "K=1 OR K=2 AND Id=0 OR K=3",
+    "expected": null
+  },
+  {
+    "id": "or-utf16-batch",
+    "rule": "SQL005",
+    "pattern": "or-in",
+    "sql": "SELECT 0;\r\nGO\r\n/* 한글🚀 */\r\nSELECT N'키워드; SELECT 🚀' AS [문자], \"수량]\" FROM dbo.T WHERE (\"수량]\"=1 OR \"수량]\"=2 OR \"수량]\"=3) AND Id<>0;",
+    "edit": "\"수량]\"=1 OR \"수량]\"=2 OR \"수량]\"=3",
+    "expected": "(\"수량]\" IN (1, 2, 3))",
+    "statement": "SELECT N'키워드; SELECT 🚀' AS [문자], \"수량]\" FROM dbo.T WHERE (\"수량]\"=1 OR \"수량]\"=2 OR \"수량]\"=3) AND Id<>0;",
+    "statementKey": "sql-b2/s1"
+  },
+  {
+    "id": "date-duplicate-query-block",
+    "rule": "SQL002",
+    "pattern": "year-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(D)=2026 AND EXISTS\n(SELECT 1 FROM dbo.U WHERE YEAR(D)=2026);",
+    "edit": "YEAR(D)=2026",
+    "expected": "(D >= '20260101' AND D < '20270101')",
+    "occurrence": 2,
+    "query": "SELECT 1 FROM dbo.U WHERE YEAR(D)=2026"
+  },
+  {
+    "id": "null-type-tinyint",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (K tinyint, Id int NOT NULL);",
+    "blocked": true,
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}]
+  },
+  {
+    "id": "null-type-smallint",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (K smallint, Id int NOT NULL);",
+    "blocked": true,
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}]
+  },
+  {
+    "id": "null-type-bigint",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (K bigint, Id int NOT NULL);",
+    "blocked": true,
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}]
+  },
+  {
+    "id": "null-type-decimal",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (K decimal(19,4), Id int NOT NULL);",
+    "blocked": true,
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}]
+  },
+  {
+    "id": "null-type-float",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (K float, Id int NOT NULL);",
+    "blocked": true,
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}]
+  },
+  {
+    "id": "null-type-varchar",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (K varchar(8), Id int NOT NULL);",
+    "blocked": true,
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}]
+  },
+  {
+    "id": "null-type-nvarchar",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (K nvarchar(8), Id int NOT NULL);",
+    "blocked": true,
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}]
+  },
+  {
+    "id": "null-type-char",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (K char(8), Id int NOT NULL);",
+    "blocked": true,
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}]
+  },
+  {
+    "id": "null-type-alias",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T (K dbo.LocalInt, Id int NOT NULL);",
+    "blocked": true,
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"alias-type-outside-policy"}]
+  },
+  {
+    "id": "null-int-max",
+    "rule": "SQL009",
+    "pattern": "coalesce-int",
+    "sql": "SELECT Id FROM dbo.T WHERE 2147483647=COALESCE(K,2147483647);",
+    "edit": "2147483647=COALESCE(K,2147483647)",
+    "expected": "(K = 2147483647 OR K IS NULL)",
+    "ddl": "CREATE TABLE dbo.T (K int NULL, Id int NOT NULL);",
+    "requirements": [{"code":"RequiresColumnType","state":"satisfied"}]
+  },
+  {
+    "id": "null-type-missing-column",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": "(K = 0 OR K IS NULL)",
+    "ddl": "CREATE TABLE dbo.T(Id int);",
+    "requirements": [{"code":"RequiresObjectBinding","state":"unknown"},{"code":"RequiresColumnType","state":"unknown"}]
+  },
+  {
+    "id": "null-type-computed",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": "(K = 0 OR K IS NULL)",
+    "ddl": "CREATE TABLE dbo.T(Id int, K AS (Id+1));",
+    "requirements": [{"code":"RequiresColumnType","state":"unknown"}]
+  },
+  {
+    "id": "null-context-db-selection",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null,
+    "ddl": "USE FirstDb; CREATE TABLE dbo.T(Id int,K int); USE OtherDb; CREATE TABLE dbo.T(Id int,K varchar(8));",
+    "database": "OtherDb",
+    "blocked": true,
+    "requirements": [{"code":"RequiresColumnType","state":"not-satisfied","reason":"type-mismatch"}]
+  },
+  {
+    "id": "null-context-db-missing",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": "(K = 0 OR K IS NULL)",
+    "ddl": "USE FirstDb; CREATE TABLE dbo.T(Id int,K int);",
+    "database": "OtherDb",
+    "requirements": [{"code":"RequiresObjectBinding","state":"unknown"}]
+  },
+  {
+    "id": "null-conflict",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null,
+    "ddl": "CREATE TABLE dbo.T(Id int,K int); DROP TABLE dbo.T;",
+    "blocked": true,
+    "requirements": [{"code":"RequiresObjectBinding","state":"conflicting-evidence"}]
+  },
+  {
+    "id": "null-mismatch",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,0)=1;",
+    "edit": "ISNULL(K,0)=1",
+    "expected": null
+  },
+  {
+    "id": "null-many-args",
+    "rule": "SQL009",
+    "pattern": "coalesce-int",
+    "sql": "SELECT Id FROM dbo.T WHERE COALESCE(K,0,1)=0;",
+    "edit": "COALESCE(K,0,1)=0",
+    "expected": null
+  },
+  {
+    "id": "null-variable",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,@n)=@n;",
+    "edit": "ISNULL(K,@n)=@n",
+    "expected": null
+  },
+  {
+    "id": "null-cast-operand",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(CAST(K AS int),0)=0;",
+    "edit": "ISNULL(CAST(K AS int),0)=0",
+    "expected": null
+  },
+  {
+    "id": "null-subquery",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL((SELECT MAX(K) FROM dbo.U),0)=0;",
+    "edit": "ISNULL((SELECT MAX(K) FROM dbo.U),0)=0",
+    "expected": null
+  },
+  {
+    "id": "null-nondeterministic",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE ISNULL(K,ABS(CHECKSUM(NEWID())))=0;",
+    "edit": "ISNULL(K,ABS(CHECKSUM(NEWID())))=0",
+    "expected": null
+  },
+  {
+    "id": "null-not",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE NOT (ISNULL(K,0)=0);",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null
+  },
+  {
+    "id": "null-case",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT Id FROM dbo.T WHERE CASE WHEN ISNULL(K,0)=0 THEN 1 ELSE 0 END=1;",
+    "edit": "ISNULL(K,0)=0",
+    "expected": null
+  },
+  {
+    "id": "null-join",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT A.Id FROM dbo.A A JOIN dbo.B B ON ISNULL(A.K,0)=0;",
+    "edit": "ISNULL(A.K,0)=0",
+    "expected": null
+  },
+  {
+    "id": "null-projection",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT ISNULL(K,0) FROM dbo.T;",
+    "edit": "ISNULL(K,0)",
+    "expected": null
+  },
+  {
+    "id": "null-update",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "UPDATE dbo.T SET K=ISNULL(K,0) WHERE Id=1;",
+    "edit": "ISNULL(K,0)",
+    "expected": null
+  },
+  {
+    "id": "null-outer-join-int",
+    "rule": "SQL009",
+    "pattern": "isnull-int",
+    "sql": "SELECT A.K FROM dbo.A A LEFT JOIN dbo.B B ON A.K=B.K WHERE ISNULL(B.K,0)=0;",
+    "edit": "ISNULL(B.K,0)=0",
+    "expected": "(B.K = 0 OR B.K IS NULL)",
+    "ddl": "CREATE TABLE dbo.A(K int NOT NULL); CREATE TABLE dbo.B(K int NOT NULL);",
+    "requirements": [{"code":"RequiresColumnType","state":"satisfied"},{"code":"RequiresObjectBinding","state":"satisfied"}]
+  },
+  {
+    "id": "optional-top-ties-hint",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT DISTINCT TOP (2) WITH TIES A.Id, N'한글; SELECT 🚀' AS Note FROM dbo.T A WITH (NOLOCK) WHERE A.Company=1 AND (@p IS NULL OR A.Id=@p) AND A.Active=1 ORDER BY A.Id OPTION (RECOMPILE);",
+    "edit": "SELECT DISTINCT TOP (2) WITH TIES A.Id, N'한글; SELECT 🚀' AS Note FROM dbo.T A WITH (NOLOCK) WHERE A.Company=1 AND (@p IS NULL OR A.Id=@p) AND A.Active=1 ORDER BY A.Id OPTION (RECOMPILE);",
+    "expected": ["SELECT DISTINCT TOP (2) WITH TIES A.Id, N'한글; SELECT 🚀' AS Note FROM dbo.T A WITH (NOLOCK) WHERE A.Company=1 AND A.Active=1 ORDER BY A.Id OPTION (RECOMPILE);","SELECT DISTINCT TOP (2) WITH TIES A.Id, N'한글; SELECT 🚀' AS Note FROM dbo.T A WITH (NOLOCK) WHERE A.Company=1 AND (A.Id=@p) AND A.Active=1 ORDER BY A.Id OPTION (RECOMPILE);"]
+  },
+  {
+    "id": "optional-json",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p) ORDER BY Id FOR JSON PATH;",
+    "edit": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p) ORDER BY Id FOR JSON PATH;",
+    "expected": ["SELECT Id FROM dbo.T ORDER BY Id FOR JSON PATH;","SELECT Id FROM dbo.T WHERE (Id=@p) ORDER BY Id FOR JSON PATH;"]
+  },
+  {
+    "id": "optional-xml",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p) ORDER BY Id FOR XML PATH('r');",
+    "edit": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p) ORDER BY Id FOR XML PATH('r');",
+    "expected": ["SELECT Id FROM dbo.T ORDER BY Id FOR XML PATH('r');","SELECT Id FROM dbo.T WHERE (Id=@p) ORDER BY Id FOR XML PATH('r');"]
+  },
+  {
+    "id": "optional-two",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p) AND (@q IS NULL OR K=@q);",
+    "edit": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p) AND (@q IS NULL OR K=@q);",
+    "expected": null
+  },
+  {
+    "id": "optional-if",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "IF 1=1 SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "edit": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "expected": null
+  },
+  {
+    "id": "optional-while",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "WHILE 1=1 SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "edit": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "expected": null
+  },
+  {
+    "id": "optional-try",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "BEGIN TRY SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p); END TRY BEGIN CATCH SELECT 0; END CATCH;",
+    "edit": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "expected": null
+  },
+  {
+    "id": "optional-into",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT Id INTO #x FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "edit": "SELECT Id INTO #x FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "expected": null
+  },
+  {
+    "id": "optional-assignment",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT @out=Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "edit": "SELECT @out=Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "expected": null
+  },
+  {
+    "id": "optional-cte",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "WITH X AS (SELECT Id FROM dbo.T) SELECT Id FROM X WHERE (@p IS NULL OR Id=@p);",
+    "edit": "WITH X AS (SELECT Id FROM dbo.T) SELECT Id FROM X WHERE (@p IS NULL OR Id=@p);",
+    "expected": null
+  },
+  {
+    "id": "optional-union",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p) UNION ALL SELECT Id FROM dbo.U;",
+    "edit": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p) UNION ALL SELECT Id FROM dbo.U;",
+    "expected": null
+  },
+  {
+    "id": "optional-insert",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "INSERT dbo.U(Id) SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "edit": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "expected": null
+  },
+  {
+    "id": "optional-sentinel-zero",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT Id FROM dbo.T WHERE (@p=0 OR Id=@p);",
+    "edit": "SELECT Id FROM dbo.T WHERE (@p=0 OR Id=@p);",
+    "expected": null
+  },
+  {
+    "id": "optional-sentinel-empty",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT Id FROM dbo.T WHERE (@p='' OR Id=@p);",
+    "edit": "SELECT Id FROM dbo.T WHERE (@p='' OR Id=@p);",
+    "expected": null
+  },
+  {
+    "id": "optional-group",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p) GROUP BY Id HAVING COUNT(*)>0;",
+    "edit": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p) GROUP BY Id HAVING COUNT(*)>0;",
+    "expected": null
+  },
+  {
+    "id": "optional-join",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT A.Id FROM dbo.A A JOIN dbo.B B ON B.Id=A.Id WHERE (@p IS NULL OR A.Id=@p);",
+    "edit": "SELECT A.Id FROM dbo.A A JOIN dbo.B B ON B.Id=A.Id WHERE (@p IS NULL OR A.Id=@p);",
+    "expected": null
+  },
+  {
+    "id": "optional-comment",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT Id FROM dbo.T WHERE /* keep 🚀 */ (@p IS NULL OR Id=@p);",
+    "edit": "SELECT Id FROM dbo.T WHERE /* keep 🚀 */ (@p IS NULL OR Id=@p);",
+    "expected": null
+  },
+  {
+    "id": "optional-sequence",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT NEXT VALUE FOR dbo.Seq, Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "edit": "SELECT NEXT VALUE FOR dbo.Seq, Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "expected": null
+  },
+  {
+    "id": "optional-sibling-context",
+    "rule": "SQL011",
+    "pattern": "optional-null",
+    "sql": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);\nSELECT @@ROWCOUNT AS RowsSeen, @@ERROR AS LastError;",
+    "edit": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "expected": ["SELECT Id FROM dbo.T;","SELECT Id FROM dbo.T WHERE (Id=@p);"],
+    "statement": "SELECT Id FROM dbo.T WHERE (@p IS NULL OR Id=@p);",
+    "ddl": "CREATE TABLE dbo.T(Id int);",
+    "requirements": [{"code":"RequiresExecutionContext","state":"unknown","reason":"runtime-context"}]
+  },
+  {
+    "id": "date-quoted-directive",
+    "rule": "SQL002",
+    "pattern": "year-range",
+    "sql": "SET QUOTED_IDENTIFIER OFF;\nSELECT Id FROM dbo.T WHERE YEAR(D)=2026;",
+    "edit": "YEAR(D)=2026",
+    "expected": null
+  },
+  {
+    "id": "date-comment-in-edit",
+    "rule": "SQL002",
+    "pattern": "year-range",
+    "sql": "SELECT Id FROM dbo.T WHERE YEAR(/* 한글🚀 */ D)=2026;",
+    "edit": "YEAR(/* 한글🚀 */ D)=2026",
+    "expected": null
+  }
+]

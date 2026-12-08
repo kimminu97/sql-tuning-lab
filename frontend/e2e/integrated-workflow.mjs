@@ -125,6 +125,52 @@ export async function integratedBlocked(page) {
   } finally { delayed.release(); }
 }
 
+export async function integratedRewriteTargetDatabase(page) {
+  const source = 'USE RewriteGood; CREATE TABLE dbo.INTEGRATED_PRIVATE_T(Id int, K int NULL);' +
+    ' USE RewriteOther; CREATE TABLE dbo.INTEGRATED_PRIVATE_T(Id int, K varchar(10) NULL);';
+  await applyDdl(page, source);
+  const database = schemaPanel(page).getByRole('combobox', { name: '대상 DB', exact: true });
+  await database.selectOption('RewriteGood');
+  await runSql(page, query);
+  const card = page.locator('.finding').filter({ has: page.getByRole('button', { name: /^SQL009\b/ }) });
+  const standard = card.getByRole('region', { name: 'ISNULL 정수 비교' });
+  const button = area => area.getByRole('button', { name: '개선 SQL 생성 및 검증', exact: true });
+  const copy = area => area.getByRole('button', { name: '개선 조건식 복사', exact: true });
+  await card.getByText('개선 SQL 검토 · 확인한 전제조건 충족', { exact: true }).press('Enter');
+  await standard.getByText('컬럼 자료형 · 충족', { exact: true }).waitFor();
+  await openTuning(page);
+  await openRow(page, /SQL009/);
+  await showDraft(page);
+  const combined = detail(page);
+  await combined.getByText('컬럼 자료형 · 충족', { exact: true }).waitFor();
+  const delayed = await holdResponse(page, '/api/analyze/rewrite');
+  try {
+    await button(combined).press('Enter');
+    assert.equal(await delayed.ready, 200);
+    await database.selectOption('RewriteOther');
+    for (const area of [standard, combined]) {
+      await area.getByText('컬럼 자료형 · 불충족', { exact: true }).waitFor();
+      assert.equal(await button(area).isDisabled(), true);
+    }
+    await delayed.finish();
+    assert.equal(await copy(standard).count() + await copy(combined).count(), 0);
+  } finally { delayed.release(); }
+
+  await schemaPanel(page).getByRole('button', { name: '스키마 제거' }).press('Enter');
+  await card.getByText('개선 SQL 검토 · 조건부 생성 가능', { exact: true }).waitFor();
+  await combined.getByText('조건부 개선 SQL · 조건부 생성 가능', { exact: true }).waitFor();
+  assert.equal(await copy(standard).count() + await copy(combined).count(), 0);
+  const submitted = page.waitForResponse(endpoint('/api/analyze/rewrite'));
+  await button(standard).press('Enter');
+  const receipt = await submitted;
+  assert.equal(JSON.parse(receipt.request().postData()).sql, query);
+  const preview = await receipt.json();
+  assert.equal(preview.equivalence, 'unverified');
+  assert.equal(preview.isPerformanceMeasured, false);
+  assert.equal(preview.schemaAssessment, undefined);
+  await copy(standard).waitFor();
+}
+
 export async function integratedScope(page) {
   await runSql(page, 'SELECT Id FROM dbo.T WHERE YEAR(D)=2026;');
   await uploadText(page, schemaPlan());

@@ -14,7 +14,8 @@ import { indexAccessWorkflow, indexComparisonWorkflow, indexDraftWorkflow, index
 import { procedureControls, procedureFlow, procedureHierarchy, procedureLinksExports, procedureRace, procedureTemps } from './procedure-workflow.mjs';
 import { rewriteDates, rewriteExport, rewriteNullAndAntiJoin, rewriteOptional, rewriteProcedureAndPlan, rewriteStaleAndScale } from './rewrite-workflow.mjs';
 import { schemaDdl, schemaExports, schemaIndexes, schemaJson, schemaNull, schemaRace, schemaRewrite } from './schema-workflow.mjs';
-import { integratedBlocked, integratedExport, integratedIndex, integratedMeasurements, integratedOverview, integratedRewrite, integratedScope } from './integrated-workflow.mjs';
+import { integratedBlocked, integratedExport, integratedIndex, integratedMeasurements, integratedOverview, integratedRewrite,
+  integratedRewriteTargetDatabase, integratedScope } from './integrated-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -363,6 +364,7 @@ e2e('66 integrated schema block, delayed response and review status', integrated
 e2e('67 integrated statement link removal and independent index evidence', integratedScope);
 e2e('68 integrated compared plans, SSMS and metric directions', integratedMeasurements);
 e2e('69 integrated pagination, safe reports and project restore', page => integratedExport(stack, page));
+e2e('70 changing and removing the target database invalidates both rewrite surfaces', integratedRewriteTargetDatabase);
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

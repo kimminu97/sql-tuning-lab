@@ -10,8 +10,12 @@ export function RewriteDetails({ options, ruleId, generate, onLocate }: {
 }) {
   const [open, setOpen] = useState(false);
   const schema = useSchema();
-  const eligible = options.some(option => option.state === 'eligible' && !requiresBlock(schema?.candidates.get(rewriteKey(option))));
-  const summary = schema?.pending ? '스키마 확인 중' : eligible ? '생성 가능' :
+  const available = options.filter(option => option.state === 'eligible')
+    .map(option => schema?.candidates.get(rewriteKey(option))).filter(assessment => !requiresBlock(assessment));
+  const confirmed = available.some(assessment => assessment?.requirements.length &&
+    assessment.requirements.every(item => item.state === 'satisfied'));
+  const summary = schema?.pending ? '스키마 확인 중' : confirmed ? '확인한 전제조건 충족' :
+    available.length ? '조건부 생성 가능' :
     options[0].state === 'eligible' ? '스키마 전제조건 보류' : stateLabels[options[0].state];
   return <details className="rewrite-details" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>개선 SQL 검토 · {summary}</summary>
@@ -29,7 +33,7 @@ export function RewriteCandidate({ option, ruleId, generate, onLocate }: {
 }) {
   const [preview, setPreview] = useState<RewritePreview>();
   const schema = useSchema();
-  const assessment = schema?.candidates.get(rewriteKey(option)) ?? preview?.schemaAssessment;
+  const assessment = preview?.schemaAssessment ?? schema?.candidates.get(rewriteKey(option));
   const blocked = requiresBlock(assessment);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,7 +60,7 @@ export function RewriteCandidate({ option, ruleId, generate, onLocate }: {
     }
   }
   async function copy(value: string | null) {
-    if (preview?.validation !== 'passed' || active.current?.signal.aborted || value === null) return;
+    if (blocked || schema?.pending || preview?.validation !== 'passed' || active.current?.signal.aborted || value === null) return;
     try {
       await navigator.clipboard.writeText(value);
       setCopied('검토용 SQL을 복사했습니다.');
@@ -75,7 +79,7 @@ export function RewriteCandidate({ option, ruleId, generate, onLocate }: {
     {blocked && <p>{reasonLabels['schema-precondition']}</p>}
     {busy && <p role="status">ScriptDom으로 검증 중입니다.</p>}
     {error && <p role="alert">{error}</p>}
-    {preview && (preview.validation === 'passed' ? <>
+    {preview?.validation === 'passed' && !blocked && !schema?.pending && <>
       <p>ScriptDom 구문·AST 검증 통과 · 결과 동등성 미검증 · 실제 성능 미측정</p>
       <p>변경 범위 · {preview.scope === 'statement' ? 'Statement 전체' : '조건식 조각'}</p>
       <div className="rewrite-diff" aria-label="변경 전후 비교">
@@ -102,6 +106,7 @@ export function RewriteCandidate({ option, ruleId, generate, onLocate }: {
       <ul>{preview.semanticRisks.map(risk => <li key={risk}>{risk}</li>)}</ul>
       <p>같은 데이터·파라미터에서 NULL·경계·오류, 중복을 포함한 모든 결과 행과 형식·필요한 순서를 확인하세요.
         같은 조건으로 실제 계획과 STATISTICS IO/TIME을 반복 측정해 논리적 읽기·CPU·경과시간을 비교하세요.</p>
-    </> : <p role="alert">{reasonLabels[preview.reason ?? 'validation-failed']}</p>)}
+    </>}
+    {preview && preview.validation !== 'passed' && <p role="alert">{reasonLabels[preview.reason ?? 'validation-failed']}</p>}
   </section>;
 }

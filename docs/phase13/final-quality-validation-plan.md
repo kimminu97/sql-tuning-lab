@@ -53,7 +53,7 @@ npm run test -- src/integrated/integratedAnalysis.test.ts src/rewriteCandidates.
 | PLAN001~003 | 공개 10개 및 합성 2개의 독립 XPath. 공개 입력에서 15 Statement·13 QueryPlan·108 RelOp·133 작업자 기록 | Convert·Spill 및 행 수 경계, 0·누락·보류. 17.x의 새 XSD 및 수집 조건, 병렬 비교 분모 보강 |
 | PLAN004~006 | 공개 10개·합성 4개. 공개 표본의 메모리 정보 13건, Key Lookup 2건, 통계 목록 8건, 피드백 1건 | Grant·Lookup·통계의 소유 범위. 공개 표본에 없던 Grant 경고·RID Lookup·통계 경고와 0·누락은 합성으로 검증 |
 | 병목·비교 | 공개 10개·합성 5개. 독립 XPath와 동점·UInt64·행률의 수기 기대값 | Row/Batch, 포함·배타 시간, 부모·자식, 비교 가능 상태. 실제 병목 원인 및 대표 워크로드는 미검증 |
-| 개선 SQL | `rewrite-candidates.json`의 입력·규칙·패턴 54쌍. 초안 있는 양성 14, 보류·미지원 음성 40 | 변경 AST, UTF-16 범위, 3값 논리의 수기 진리표. 데이터 값·세션 설정·Collation 경계는 13-B-3 |
+| 개선 SQL | 기존 `rewrite-candidates.json` 54쌍과 13-B-3의 `rewrite-safety.json` 127쌍. 논리 모델 63건, 신규 수기 전제조건 61개 | 변경 AST, UTF-16과 문장·쿼리 범위, 날짜·정수·NULL·빈 집합·Collation 반례, 서버 차단. 실제 SQL Server 자료형과 세션 의미는 미검증 |
 | 프로시저 | `procedure-structure.json` 수기 5개. 문장 15, 참조 22, 관계 28, 검토 4, 보류 10 | 문장 순서·흐름·임시 객체·별칭·호출. 중첩 분기에서 객체 재정의 및 동적 호출 보류 검증 확대 |
 | 스키마 바인딩 | `schema-binding.json` 18개. 충족 11, 불충족 1, 미확인 6 | 직접·별칭 및 범위가 불분명한 형태. 다른 DB 기본 스키마, CTE·View·Synonym·TVP의 제한과 이름 충돌 보강 |
 | 자료형·NULL 전제조건 | `schema-preconditions.json` 19개. 충족 4, 불충족 10, 미확인 4, 충돌 1 | 자료형 6, 비교 3, 실행 문맥 1, 비NULL 8, 값 범위 1. OUTER JOIN 방향·계산 열·변환 오류·NULL 확장 보강 |
@@ -84,7 +84,7 @@ npm run test -- src/integrated/integratedAnalysis.test.ts src/rewriteCandidates.
 | --- | --- |
 | 13-B-1 기준선 | 기준 커밋, 환경, 집중 회귀와 우선순위 백로그를 확보한다. |
 | 13-B-2 SQL001~011 | 완료. 기존 69개·신규 36개를 대조하고 SQL008 Collation 오탐을 수정했다. 집중 xUnit 540개 통과. [정적 SQL 검증 결과](static-sql-final-validation.md) |
-| 13-B-3 개선 SQL 안전성 | 대상 AST·원문·변환 결과를 대조한다. NULL·빈 집합·비교·자료형·콜레이션·결과 형태와 서버 차단을 검증한다. |
+| 13-B-3 개선 SQL 안전성 | 완료. 동일 127개 신규 표본의 잘못된 초안 6건을 0건으로 수정했다. xUnit 912개·Vitest 271개·집중 Chrome 18개 통과. [개선 SQL 검증 결과](rewrite-safety-final-validation.md) |
 | 13-B-4 PLAN001~006·병목 | XML XPath 정답으로 Statement·QueryPlan·RelOp 귀속, 작업자 집계, 0·누락, 단위와 보류를 대조한다. |
 | 13-B-5 스키마·바인딩 | 자료형·범위·동명이인·Collation·OUTER JOIN NULL의 독립 분모를 확정한다. 충돌·불충족·미확인을 각각 검증한다. |
 | 13-B-6 인덱스·프로시저 | Key·INCLUDE·필터·방향·ColumnId 및 프로시저 문장·데이터 흐름을 별도 수기 기대값과 대조한다. |

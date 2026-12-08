@@ -163,18 +163,19 @@ public static class SchemaEvaluation
         {
             if (code == "RequiresExecutionContext") return ("unknown", "runtime-context");
             if (operands.Any(item => item.State == "conflict")) return ("conflicting-evidence", "binding-conflict");
+            if (code == "RequiresNonNullableOperand")
+                return NullRequirement(operands);
             if (operands.Length == 0 || operands.Any(item => item.State != "bound"))
                 return ("unknown", "binding-unconfirmed");
             if (code == "RequiresObjectBinding") return ("satisfied", "direct-binding");
-            if (code == "RequiresNonNullableOperand")
-                return NullRequirement(operands);
             if (code == "RequiresCompatibleComparison")
                 return Comparison(plan, operands);
             if (code is "RequiresColumnType" or "RequiresValueRange")
             {
-                if (operands is not [var operand] || operand.Type is not { SystemName: { } type, Alias: { } alias })
+                if (operands is not [var operand])
                     return ("unknown", "type-unrecorded");
-                if (alias) return ("not-satisfied", "alias-type-outside-policy");
+                if (operand.Type?.Alias == true) return ("not-satisfied", "alias-type-outside-policy");
+                if (operand.Type is not { SystemName: { } type, Alias: false }) return ("unknown", "type-unrecorded");
                 if (operand.Computed) return ("unknown", "computed-expression");
                 if (plan.Pattern is "isnull-int" or "coalesce-int")
                     return type == "int" ? ("satisfied", "builtin-int") : ("not-satisfied", "type-mismatch");
@@ -205,7 +206,8 @@ public static class SchemaEvaluation
     {
         if (operands.Any(item => item.State == "conflict")) return ("conflicting-evidence", "binding-conflict");
         if (operands.Any(item => item.State == "bound" && item.EffectiveNull == "possible")) return ("not-satisfied", "possible-null");
-        if (operands.All(item => item.State == "bound" && item.EffectiveNull == "not-null")) return ("satisfied", "non-null-context");
+        if (operands.Length > 0 && operands.All(item => item.State == "bound" && item.EffectiveNull == "not-null"))
+            return ("satisfied", "non-null-context");
         return ("unknown", "nullability-unrecorded");
     }
 
