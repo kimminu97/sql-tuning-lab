@@ -6,6 +6,7 @@ internal sealed class ConditionConversionRule(bool inspectJoins = true, bool gro
 {
     private QueryBlock? block;
     private Condition condition;
+    private PrimaryExpression? collatedOperand;
     private int nextBlock;
     private int nextCondition;
 
@@ -86,6 +87,16 @@ internal sealed class ConditionConversionRule(bool inspectJoins = true, bool gro
     public override void Visit(TryCastCall node) => Count(node);
     public override void Visit(TryConvertCall node) => Count(node);
 
+    public override void ExplicitVisit(ParenthesisExpression node)
+    {
+        // ScriptDom may attach COLLATE to the wrapper instead of the conversion.
+        var outerOperand = collatedOperand;
+        if (node.Collation is not null && Unwrap(node.Expression) is PrimaryExpression operand)
+            collatedOperand = operand;
+        base.ExplicitVisit(node);
+        collatedOperand = outerOperand;
+    }
+
     private void ReportJoinOperand(ScalarExpression operand)
     {
         if (Unwrap(operand) is not PrimaryExpression expression ||
@@ -98,7 +109,7 @@ internal sealed class ConditionConversionRule(bool inspectJoins = true, bool gro
 
     private void Count(PrimaryExpression expression)
     {
-        if (block is null || condition.Id == 0 ||
+        if (block is null || condition.Id == 0 || ReferenceEquals(expression, collatedOperand) ||
             GetConversion(expression) is not { Type: SqlDataTypeReference type } conversion ||
             DirectColumn(conversion.Input) is not { } column || StyleIdentity(conversion.Style) is not { } style) return;
 

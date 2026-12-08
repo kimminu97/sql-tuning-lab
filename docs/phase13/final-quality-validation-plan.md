@@ -83,7 +83,7 @@ npm run test -- src/integrated/integratedAnalysis.test.ts src/rewriteCandidates.
 | 단계 | 검증 목표와 완료 근거 |
 | --- | --- |
 | 13-B-1 기준선 | 기준 커밋, 환경, 집중 회귀와 우선순위 백로그를 확보한다. |
-| 13-B-2 SQL001~011 | 양성·음성·경계·미지원의 독립 기대 탐지, 규칙 ID·UTF-16 위치·Statement와 파싱 오류 정책을 대조한다. |
+| 13-B-2 SQL001~011 | 완료. 기존 69개·신규 36개를 대조하고 SQL008 Collation 오탐을 수정했다. 집중 xUnit 540개 통과. [정적 SQL 검증 결과](static-sql-final-validation.md) |
 | 13-B-3 개선 SQL 안전성 | 대상 AST·원문·변환 결과를 대조한다. NULL·빈 집합·비교·자료형·콜레이션·결과 형태와 서버 차단을 검증한다. |
 | 13-B-4 PLAN001~006·병목 | XML XPath 정답으로 Statement·QueryPlan·RelOp 귀속, 작업자 집계, 0·누락, 단위와 보류를 대조한다. |
 | 13-B-5 스키마·바인딩 | 자료형·범위·동명이인·Collation·OUTER JOIN NULL의 독립 분모를 확정한다. 충돌·불충족·미확인을 각각 검증한다. |
@@ -101,9 +101,9 @@ npm run test -- src/integrated/integratedAnalysis.test.ts src/rewriteCandidates.
 
 SQL Server에서의 결과 동등성, 자료형·Collation 및 SET 옵션별 동작, 결과의 중복·순서·부작용, 실제 Showplan 수집 조건, 인덱스 유지 비용, 운영 SSMS 권한별 메타데이터 범위 및 SQL 튜닝 효과는 미검증이다. 앱 내부의 파싱·AST 검증과 사용자가 수집한 실측의 조건부 비교를 근거로 운영 효과를 확정하지 않는다.
 
-## 바로 다음 단계의 SQL 반례
+## 13-B-1에서 인계한 SQL 반례 범위
 
-아래는 13-B-2 대상이며 13-B-1에서 새 Golden으로 실행하지 않았다. 기대값은 실행 전에 기록하고 대상 규칙뿐 아니라 범위 밖 진단과 표현식·문장의 경계를 함께 비교한다.
+아래는 13-B-1이 13-B-2에 인계한 후보 목록이다. 13-B-2에서 실제로 선택한 반례, 실행 결과 및 남은 의미 검증 범위는 별도 보고서에 기록했다. [정적 SQL 검증 결과와 13-B-3 인계](static-sql-final-validation.md)
 
 | 규칙 | 우선 추가할 독립 대조 |
 | --- | --- |
