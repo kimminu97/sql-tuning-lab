@@ -14,7 +14,7 @@ import { bottleneckComparisonWorkflow, bottleneckExportWorkflow, bottleneckRanki
 import { indexAccessWorkflow, indexComparisonWorkflow, indexDraftWorkflow, indexScaleWorkflow, indexSourceWorkflow } from './index-workflow.mjs';
 import { procedureControls, procedureFlow, procedureHierarchy, procedureLinksExports, procedureRace, procedureTemps } from './procedure-workflow.mjs';
 import { rewriteDates, rewriteExport, rewriteNullAndAntiJoin, rewriteOptional, rewriteProcedureAndPlan, rewriteStaleAndScale } from './rewrite-workflow.mjs';
-import { schemaDdl, schemaExports, schemaIndexes, schemaJson, schemaNull, schemaRace, schemaRewrite } from './schema-workflow.mjs';
+import { schemaDdl, schemaExports, schemaFinalAccuracy, schemaIndexes, schemaJson, schemaNull, schemaRace, schemaRewrite } from './schema-workflow.mjs';
 import { integratedBlocked, integratedExport, integratedIndex, integratedMeasurements, integratedOverview, integratedRewrite,
   integratedRewriteTargetDatabase, integratedScope } from './integrated-workflow.mjs';
 import { after, before, test } from 'node:test';
@@ -367,6 +367,7 @@ e2e('68 integrated compared plans, SSMS and metric directions', integratedMeasur
 e2e('69 integrated pagination, safe reports and project restore', page => integratedExport(stack, page));
 e2e('70 changing and removing the target database invalidates both rewrite surfaces', integratedRewriteTargetDatabase);
 e2e('71 independent QueryPlan warning ownership, incomplete cardinality and private exports', finalPlanAccuracy);
+e2e('72 ambiguous names, scalar alias blocking and preserving schema after malformed JSON', schemaFinalAccuracy);
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

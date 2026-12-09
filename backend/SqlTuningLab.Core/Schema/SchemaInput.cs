@@ -121,6 +121,8 @@ public static class SchemaInput
             Require(totalCols <= MaxColumns && totalIndexes <= MaxIndexes && item.Columns.Count <= 4096, "metadata-limit");
             var columns = new HashSet<string>(StringComparer.Ordinal);
             var colIds = new HashSet<int>();
+            var nullableColumns = strict && item.Constraints.Any(constraint => constraint?.Kind == "primary-key")
+                ? new HashSet<string>(StringComparer.Ordinal) : null;
             foreach (var column in item.Columns)
             {
                 Require(column is not null && SafeName(column.Name) && columns.Add(column.Name) &&
@@ -128,6 +130,7 @@ public static class SchemaInput
                     SafeOptionalName(column.Collation) && Expression(column.Expression) && Expression(column.Default) &&
                     column.NullEvidence is null or "declaration" or "primary-key" or "catalog" &&
                     ValidType(column.Type), "column");
+                if (column!.Nullable == true) nullableColumns?.Add(column.Name);
             }
             var indexes = new HashSet<string>(StringComparer.Ordinal);
             var indexIds = new HashSet<int>();
@@ -158,6 +161,7 @@ public static class SchemaInput
                     (constraint.Name is null || constraints.Add(constraint.Name) || !strict && item.State == "conflict") &&
                     constraint.Kind is "primary-key" or "unique" or "check" or "default" or "foreign-key" or "other" &&
                     constraint.Columns is not null && constraint.Columns.All(name => columns.Contains(name) || !strict && item.State == "conflict") &&
+                    (nullableColumns is null || constraint.Kind != "primary-key" || !constraint.Columns.Any(nullableColumns.Contains)) &&
                     (constraint.IndexId is null || indexIds.Contains(constraint.IndexId.Value)), "constraint");
                 relations += 1 + constraint!.Columns.Count;
                 Require(relations <= MaxRelations, "relation-limit");
@@ -178,6 +182,8 @@ public static class SchemaInput
     {
         if (type is null || !SafeName(type.Name) || !SafeOptionalName(type.SystemName) ||
             type.MaxLength is < -1 or > 32767 || type.Precision is < 0 or > 255 || type.Scale is < 0 or > 255) return false;
+        if (type.Alias == false && type.SystemName is { } baseName &&
+            !type.Name.Equals(baseName, StringComparison.OrdinalIgnoreCase)) return false;
         if (type.SystemName is not { } name || !SchemaTypes.Supported.Contains(name)) return true;
         return name switch
         {
@@ -190,7 +196,8 @@ public static class SchemaInput
                 (type.MaxLength is null || type.Precision is null || type.MaxLength == SchemaTypes.DecimalBytes(type.Precision.Value)),
             "time" or "datetime2" or "datetimeoffset" => type.Scale is null or (>= 0 and <= 7) &&
                 (type.MaxLength is null || type.Scale is null || type.MaxLength == SchemaTypes.TemporalBytes(name, type.Scale.Value)),
-            "float" => type.MaxLength is null or 4 or 8,
+            "float" => type.MaxLength is null or 4 or 8 && type.Precision is null or (>= 1 and <= 53) &&
+                (type.MaxLength is null || type.Precision is null || type.MaxLength == (type.Precision <= 24 ? 4 : 8)),
             _ => type.MaxLength is null || type.MaxLength == SchemaTypes.FixedBytes(name)
         };
     }

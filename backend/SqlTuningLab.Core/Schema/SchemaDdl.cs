@@ -24,6 +24,8 @@ internal static class SchemaDdl
         string? database = null;
         var databases = new HashSet<string?>(StringComparer.Ordinal);
         var objects = new Dictionary<(string? Database, string? Schema, string Name, string Kind), SchemaObject>();
+        var tableNames = new Dictionary<string, List<(string? Database, string? Schema, string Name, string Kind)>>(
+            SchemaLookup.IdentifierVariants);
         var issues = new List<SchemaIssue>();
         var uncertain = new HashSet<string?>(StringComparer.Ordinal);
         foreach (var batch in script.Batches)
@@ -48,6 +50,10 @@ internal static class SchemaDdl
                 case CreateTypeTableStatement type:
                     Add(type.Name, "table-type", type.Definition, type);
                     break;
+                case CreateTypeUddtStatement:
+                    // A scalar alias declaration does not change a collected table's representation.
+                    Issue("unsupported-ddl", statement);
+                    break;
                 case CreateIndexStatement index:
                     Edit(index.OnName, index, item => WithIndex(item, new(index.Name.Value, null,
                         index.Clustered == true ? "clustered" : "nonclustered", index.Unique, false, false,
@@ -56,15 +62,16 @@ internal static class SchemaDdl
                     break;
                 case AlterTableAddTableElementStatement alter when alter.Definition.ColumnDefinitions.Count == 0 &&
                         alter.Definition.Indexes.Count == 0:
-                    Edit(alter.SchemaObjectName, alter, item => AddConstraints(item, alter.Definition.TableConstraints.Select(c => (c, (string?)null)), text));
+                    Edit(alter.SchemaObjectName, alter, item => AddConstraints(item, alter.Definition.TableConstraints.Select(c => (c, (string?)null)), text),
+                        invalidatesDefinition: true);
                     break;
                 case AlterTableStatement alter:
-                    Edit(alter.SchemaObjectName, alter, item => item with { State = "partial" });
+                    Edit(alter.SchemaObjectName, alter, MarkPartial, invalidatesDefinition: true);
                     Issue("unsupported-ddl", alter);
                     break;
                 case DropTableStatement drop:
                     foreach (var name in drop.Objects)
-                        Edit(name, drop, item => item with { State = "conflict" });
+                        Edit(name, drop, item => item with { State = "conflict" }, invalidatesDefinition: true);
                     Issue("unsupported-ddl", drop);
                     break;
                 default:
@@ -98,13 +105,31 @@ internal static class SchemaDdl
             var item = FromDefinition(id.Database, id.Schema, id.Name, kind, definition, text);
             if (item.State == "conflict") Issue("conflicting-definition", statement);
             objects.Add(key, item);
+            if (kind == "table")
+            {
+                if (!tableNames.TryGetValue(id.Name, out var matching)) tableNames.Add(id.Name, matching = []);
+                matching.Add(key);
+            }
         }
 
-        void Edit(SchemaObjectName name, TSqlStatement statement, Func<SchemaObject, SchemaObject> change)
+        void Edit(SchemaObjectName name, TSqlStatement statement, Func<SchemaObject, SchemaObject> change,
+            bool invalidatesDefinition = false)
         {
-            if (Name(name, database) is not { } id ||
-                !objects.TryGetValue((id.Database, id.Schema, id.Name, "table"), out var item))
+            if (Name(name, database) is not { } id)
             {
+                Issue("unresolved-target", statement);
+                return;
+            }
+            if (!objects.TryGetValue((id.Database, id.Schema, id.Name, "table"), out var item))
+            {
+                if (invalidatesDefinition && tableNames.TryGetValue(id.Name, out var matching))
+                {
+                    var comparer = SchemaLookup.IdentifierVariants;
+                    foreach (var key in matching.Where(key =>
+                        (id.Database is null || key.Database is null || comparer.Equals(key.Database, id.Database)) &&
+                        (id.Schema is null || key.Schema is null || comparer.Equals(key.Schema, id.Schema))))
+                        objects[key] = MarkPartial(objects[key]);
+                }
                 Issue("unresolved-target", statement);
                 return;
             }
@@ -120,6 +145,9 @@ internal static class SchemaDdl
             issues.Add(new(code, part.StartLine, part.StartColumn));
         }
     }
+
+    private static SchemaObject MarkPartial(SchemaObject item) =>
+        item.State == "provided" ? item with { State = "partial" } : item;
 
     internal static (string? Database, string? Schema, string Name)? Name(SchemaObjectName name, string? database)
     {

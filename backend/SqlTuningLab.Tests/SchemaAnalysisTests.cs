@@ -283,6 +283,16 @@ public sealed class SchemaAnalysisTests
         Assert.False(audit.SelectInto);
         Assert.Contains("sys.columns", audit.Tables);
         Assert.Contains("sys.index_columns", audit.Tables);
+        Assert.Contains("sys.computed_columns", audit.Tables);
+        Assert.Contains("sys.key_constraints", audit.Tables);
+        Assert.Contains("sys.check_constraints", audit.Tables);
+        Assert.Contains(("c.user_type_id", "declaredType.user_type_id"), audit.Equalities);
+        Assert.Contains(("c.system_type_id", "baseType.system_type_id"), audit.Equalities);
+        Assert.Contains(("baseType.user_type_id", "baseType.system_type_id"), audit.Equalities);
+        Assert.Contains(("ic.object_id", "c.object_id"), audit.Equalities);
+        Assert.Contains(("ic.column_id", "c.column_id"), audit.Equalities);
+        Assert.Contains(("ic.index_id", "i.index_id"), audit.Equalities);
+        Assert.Contains(("ic.object_id", "k.parent_object_id"), audit.Equalities);
     }
 
     [Fact]
@@ -324,9 +334,22 @@ public sealed class SchemaAnalysisTests
     private sealed class CatalogAudit : TSqlFragmentVisitor
     {
         public List<string> Tables { get; } = [];
+        public List<(string Left, string Right)> Equalities { get; } = [];
         public bool SelectInto { get; private set; }
         public override void ExplicitVisit(NamedTableReference node) =>
             Tables.Add(string.Join('.', node.SchemaObject.Identifiers.Select(id => id.Value)));
+        public override void ExplicitVisit(BooleanComparisonExpression node)
+        {
+            if (node is
+                {
+                    ComparisonType: BooleanComparisonType.Equals,
+                    FirstExpression: ColumnReferenceExpression { MultiPartIdentifier: { } left },
+                    SecondExpression: ColumnReferenceExpression { MultiPartIdentifier: { } right }
+                })
+                Equalities.Add((string.Join('.', left.Identifiers.Select(id => id.Value)),
+                    string.Join('.', right.Identifiers.Select(id => id.Value))));
+            base.ExplicitVisit(node);
+        }
         public override void ExplicitVisit(SelectStatement node)
         {
             SelectInto |= node.Into is not null;

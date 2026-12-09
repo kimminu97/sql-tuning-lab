@@ -20,6 +20,7 @@ internal static class SchemaTypes
         var name = sql.SqlDataTypeOption.ToString().ToLowerInvariant();
         if (!Supported.Contains(name)) return new(name, name, false, null, null, null);
         int? p = Parameter(sql, 0), sc = Parameter(sql, 1);
+        if (name == "float" && p is < 1 or > 53) throw new SchemaInputException("column", sql.StartLine, sql.StartColumn);
         var (length, precision, scale) = name switch
         {
             "binary" or "varbinary" or "char" or "varchar" => (p ?? 1, (int?)null, (int?)null),
@@ -52,7 +53,7 @@ internal static class SchemaTypes
         {
             MaxLiteral => -1,
             IntegerLiteral value when int.TryParse(value.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) => n,
-            _ => null
+            _ => throw new SchemaInputException("column", type.StartLine, type.StartColumn)
         };
     }
 }

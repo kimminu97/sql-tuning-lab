@@ -55,8 +55,8 @@ npm run test -- src/integrated/integratedAnalysis.test.ts src/rewriteCandidates.
 | 병목·비교 | 기존 공개 10개·합성 5개, 13-B-4의 공개 7개와 작업자·범위 반례. 독립 XPath와 동점·UInt64 및 정수 임계값 | Row/Batch, 포함·배타 시간, 서버 범위와 이전 선택, 진단·보고서. 실제 병목 원인과 운영 워크로드는 미검증 |
 | 개선 SQL | 기존 `rewrite-candidates.json` 54쌍과 13-B-3의 `rewrite-safety.json` 127쌍. 논리 모델 63건, 신규 수기 전제조건 61개 | 변경 AST, UTF-16과 문장·쿼리 범위, 날짜·정수·NULL·빈 집합·Collation 반례, 서버 차단. 실제 SQL Server 자료형과 세션 의미는 미검증 |
 | 프로시저 | `procedure-structure.json` 수기 5개. 문장 15, 참조 22, 관계 28, 검토 4, 보류 10 | 문장 순서·흐름·임시 객체·별칭·호출. 중첩 분기에서 객체 재정의 및 동적 호출 보류 검증 확대 |
-| 스키마 바인딩 | `schema-binding.json` 18개. 충족 11, 불충족 1, 미확인 6 | 직접·별칭 및 범위가 불분명한 형태. 다른 DB 기본 스키마, CTE·View·Synonym·TVP의 제한과 이름 충돌 보강 |
-| 자료형·NULL 전제조건 | `schema-preconditions.json` 19개. 충족 4, 불충족 10, 미확인 4, 충돌 1 | 자료형 6, 비교 3, 실행 문맥 1, 비NULL 8, 값 범위 1. OUTER JOIN 방향·계산 열·변환 오류·NULL 확장 보강 |
+| 스키마 바인딩 | 기존 Golden 18개와 13-B-5 바인딩 52개, 카탈로그 수집 범위 3개 | DB·Schema·Collation, 컬럼 범위·상관 참조, CTE·파생·APPLY, 임시 객체. 실제 카탈로그와 완전한 SQL Server 바인딩은 미검증 |
+| 자료형·NULL 전제조건 | 기존 Golden 19개와 13-B-3의 스키마 포함 개선 반례 53개. 13-B-5에서 독립 바이트 41개와 기본형·별칭·DDL·JSON 반례 보강 | OUTER JOIN 방향·APPLY·계산 열·충돌·NULL 확장을 대조했다. 실제 엔진의 변환 오류와 결과 동등성은 미검증 |
 | 카탈로그·인덱스 | 합성 `schema-metadata.json` 1개에 객체 3·인덱스 7. Missing Index 독립 XPath는 공개 10개·합성 6개 | 공개 3그룹·3제안, 신규 합성 5그룹·9제안. 기존 인덱스 관계는 같은 카탈로그와 인라인 기대값을 공유하므로 독립 비교쌍 총수를 별도 확정할 필요가 있다. |
 | SSMS | 수기 합성 측정·회차·연결 12개 | 0·누락·LOB·시간과 IO의 상충·표본 수. 지역화 및 같은 실행의 공개 계획·메시지 쌍 보강 |
 | 종합 근거 | `integrated-tuning-analysis.json` 13개 수기 기대값. 별도 통합 테스트 16개 | 동일 Lookup 3출처, 다른 QueryPlan의 동일 NodeId, 범위·전제조건·생성 차단. 재연결·중복 관계·보고서 상태 확인을 확대한다. |
@@ -86,7 +86,7 @@ npm run test -- src/integrated/integratedAnalysis.test.ts src/rewriteCandidates.
 | 13-B-2 SQL001~011 | 완료. 기존 69개·신규 36개를 대조하고 SQL008 Collation 오탐을 수정했다. 집중 xUnit 540개 통과. [정적 SQL 검증 결과](static-sql-final-validation.md) |
 | 13-B-3 개선 SQL 안전성 | 완료. 동일 127개 신규 표본의 잘못된 초안 6건을 0건으로 수정했다. xUnit 912개·Vitest 271개·집중 Chrome 18개 통과. [개선 SQL 검증 결과](rewrite-safety-final-validation.md) |
 | 13-B-4 PLAN001~006·병목 | 완료. 공개 7개·합성 계획과 독립 반례를 보강했다. Worker 중복 합산, PLAN003 경계, 조회 완료 근거, 경고 범위와 전후·SSMS 연결 오류를 수정했다. [실행계획 최종 검증](execution-plan-final-validation.md) |
-| 13-B-5 스키마·바인딩 | 자료형·범위·동명이인·Collation·OUTER JOIN NULL의 독립 분모를 확정한다. 충돌·불충족·미확인을 각각 검증한다. |
+| 13-B-5 스키마·바인딩 | 완료. 신규 독립 114개와 기존 회귀로 식별·컬럼 범위·NULL·전제조건을 대조했다. 동일 신규 표본 기준 실패 30건을 수정본에서 0건으로 줄였다. [스키마 최종 검증](schema-analysis-final-validation.md) |
 | 13-B-6 인덱스·프로시저 | Key·INCLUDE·필터·방향·ColumnId 및 프로시저 문장·데이터 흐름을 별도 수기 기대값과 대조한다. |
 | 13-B-7 종합 분석 | 근거 중복, 범위 연결과 해제·재연결, 순위, 충돌 관계, 보류·보고서 집계를 검증한다. |
 | 13-B-8 백엔드·전송 | 스키마 단계별 크기·시간, SQL·XML 파싱과 응답 직렬화를 분리해 기준선과 비교한다. |

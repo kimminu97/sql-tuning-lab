@@ -116,6 +116,45 @@ export async function schemaNull(page) {
   await arithmetic.getByText('리터럴 자료형 분류 · decimal', { exact: true }).waitFor();
 }
 
+export async function schemaFinalAccuracy(page) {
+  const source = 'SELECT Id FROM dbo.T WHERE ISNULL(K,0)=0;';
+  await applyDdl(page, 'USE SchemaLab; CREATE TABLE dbo.T(Id int NOT NULL, K int NOT NULL);');
+  await runSql(page, source);
+  const findingCard = card(page, 'SQL009');
+  await findingCard.locator('details.rewrite-details > summary').press('Enter');
+  const candidate = scopedCandidate(page);
+  await candidate.getByText('컬럼 자료형 · 충족', { exact: true }).waitFor();
+  await buildCandidate(candidate).press('Enter');
+  const copy = candidate.getByRole('button', { name: '개선 조건식 복사', exact: true });
+  await copy.waitFor();
+
+  await applyDdl(page, 'USE SchemaLab; CREATE TABLE dbo.T(Id int, [K] int NOT NULL, [Ｋ] varchar(20));');
+  await candidate.getByText('컬럼 바인딩 · 미확인', { exact: true }).waitFor();
+  assert.equal(await copy.count(), 0);
+  const binding = candidate.locator('li[data-schema-state="unknown"]')
+    .filter({ has: page.getByText('컬럼 바인딩 · 미확인', { exact: true }) });
+  await binding.getByText('바인딩과 NULL 문맥', { exact: true }).press('Enter');
+  await binding.getByText(/바인딩 모호/).waitFor();
+
+  await applyDdl(page, 'USE SchemaLab; CREATE TYPE dbo.SCHEMA_PRIVATE_ALIAS FROM int NOT NULL;\nGO\n' +
+    'CREATE TABLE dbo.T(Id int NOT NULL, K dbo.SCHEMA_PRIVATE_ALIAS);');
+  await candidate.getByText('컬럼 자료형 · 불충족', { exact: true }).waitFor();
+  assert.equal(await buildCandidate(candidate).isDisabled(), true);
+  assert.equal(await copy.count(), 0);
+
+  const json = JSON.parse((await jsonFixture()).toString());
+  json.objects[0].columns[0].type.name = 'SCHEMA_PRIVATE_CONTRADICTORY';
+  const bad = await applyJson(page, JSON.stringify(json));
+  assert.equal(bad.status(), 400);
+  assert.doesNotMatch(await bad.text(), /SCHEMA_PRIVATE_CONTRADICTORY/);
+  assert.equal((await applyJson(page, '{"format":"sql-tuning-lab-schema","objects":[')).status(), 400);
+  await candidate.getByText('컬럼 자료형 · 불충족', { exact: true }).waitFor();
+  assert.equal(await buildCandidate(candidate).isDisabled(), true);
+  const rerun = page.waitForResponse(endpoint('/api/analyze'));
+  await analyze(page);
+  assert.equal(JSON.parse((await rerun).request().postData()).sql, source);
+}
+
 export const schemaPlan = () => {
   const missing = (include, column = 'K', id = 2) => '<MissingIndex Database="[SchemaLab]" Schema="[dbo]" Table="[T]">' +
     '<ColumnGroup Usage="EQUALITY"><Column Name="[' + column + ']" ColumnId="' + id + '"/></ColumnGroup>' +

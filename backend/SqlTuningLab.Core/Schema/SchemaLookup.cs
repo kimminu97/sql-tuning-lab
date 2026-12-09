@@ -1,9 +1,26 @@
+using System.Globalization;
 using Microsoft.SqlServer.TransactSql.ScriptDom;
 
 namespace SqlTuningLab.Core.Schema;
 
 internal sealed class SchemaLookup
 {
+    // Use these groups to detect possible collisions. Successful binding still requires an ordinal match.
+    internal static readonly StringComparer IdentifierVariants = StringComparer.Create(CultureInfo.InvariantCulture,
+        CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth);
+    private sealed class ObjectVariants : IEqualityComparer<(string? Db, string? Schema, string Name, string Kind)>
+    {
+        public bool Equals((string? Db, string? Schema, string Name, string Kind) a,
+            (string? Db, string? Schema, string Name, string Kind) b) => a.Kind == b.Kind &&
+            IdentifierVariants.Equals(a.Db, b.Db) && IdentifierVariants.Equals(a.Schema, b.Schema) &&
+            IdentifierVariants.Equals(a.Name, b.Name);
+
+        public int GetHashCode((string? Db, string? Schema, string Name, string Kind) value) =>
+            HashCode.Combine(value.Db is null ? 0 : IdentifierVariants.GetHashCode(value.Db),
+                value.Schema is null ? 0 : IdentifierVariants.GetHashCode(value.Schema),
+                IdentifierVariants.GetHashCode(value.Name), value.Kind);
+    }
+
     private readonly Dictionary<(string? Db, string? Schema, string Name, string Kind), SchemaObject> exact;
     private readonly ILookup<(string? Db, string? Schema, string Name, string Kind), SchemaObject> variants;
     private readonly Dictionary<SchemaObject, IReadOnlyDictionary<string, SchemaColumn>> columns = new(ReferenceEqualityComparer.Instance);
@@ -14,15 +31,16 @@ internal sealed class SchemaLookup
     {
         Use = use;
         exact = use.Snapshot.Objects.ToDictionary(item => (item.Database, item.Schema, item.Name, item.Kind));
-        variants = use.Snapshot.Objects.ToLookup(item => Fold(item.Database, item.Schema, item.Name, item.Kind));
+        variants = use.Snapshot.Objects.ToLookup(item => (item.Database, item.Schema, item.Name, item.Kind), new ObjectVariants());
     }
 
     internal (SchemaObject? Object, string State) Find(SchemaObjectName name, string? db, string kind = "table")
     {
         if (SchemaDdl.Name(name, db) is not { } parts) return (null, "unsupported");
         var schema = parts.Schema ?? Use.DefaultSchema;
-        if (schema is null) return (null, "unknown-context");
-        return Find(parts.Database, schema, parts.Name, kind, allowUnscoped: true,
+        if (schema is null || parts.Schema is null && name.DatabaseIdentifier is not null && parts.Database != Use.Database)
+            return (null, "unknown-context");
+        return Find(parts.Database, schema, parts.Name, kind, allowUnscoped: parts.Database == Use.Database,
             allowSchemaDefault: parts.Schema is null);
     }
 
@@ -32,6 +50,7 @@ internal sealed class SchemaLookup
         if (db is null && Use.Snapshot.Databases.Any(database => database.Name is not null))
             return (null, "unknown-context");
         var candidates = new List<SchemaObject>(2);
+        var similar = false;
         Add(db, schema);
         if (allowSchemaDefault) Add(db, null);
         if (allowUnscoped && db is not null && Use.Snapshot.SourceKind == "ddl")
@@ -40,21 +59,21 @@ internal sealed class SchemaLookup
             if (allowSchemaDefault) Add(null, null);
         }
         if (candidates.Count > 1) return (candidates[0], "conflict");
+        if (similar) return (candidates.FirstOrDefault(), "ambiguous");
         if (candidates.Count == 1)
         {
             var item = candidates[0];
-            if (variants[Fold(item.Database, item.Schema, name, kind)].Skip(1).Any()) return (item, "ambiguous");
             return (item, item.State == "provided" ? "bound" : item.State == "conflict" ? "conflict" : "unsupported");
         }
-        if (variants[Fold(db, schema, name, kind)].Any() ||
-            allowUnscoped && variants[Fold(null, schema, name, kind)].Any()) return (null, "ambiguous");
         if (kind == "table" && (exact.ContainsKey((db, schema, name, "view")) || exact.ContainsKey((db, schema, name, "synonym"))))
             return (null, "unsupported");
         return (null, "not-recorded");
 
         void Add(string? database, string? owner)
         {
-            if (exact.TryGetValue((database, owner, name, kind), out var item)) candidates.Add(item);
+            var key = (database, owner, name, kind);
+            if (exact.TryGetValue(key, out var item)) candidates.Add(item);
+            similar |= variants[key].Any(other => !ReferenceEquals(other, item));
         }
     }
 
@@ -75,7 +94,7 @@ internal sealed class SchemaLookup
     {
         if (!columnVariants.TryGetValue(item, out var known))
         {
-            known = item.Columns.Select(column => column.Name).ToLookup(value => value, StringComparer.OrdinalIgnoreCase);
+            known = item.Columns.Select(column => column.Name).ToLookup(value => value, IdentifierVariants);
             columnVariants.Add(item, known);
         }
         return known[name].Any(value => value != name);
@@ -103,6 +122,5 @@ internal sealed class SchemaLookup
         return known.GetValueOrDefault(column);
     }
 
-    private static (string?, string?, string, string) Fold(string? db, string? schema, string name, string kind) =>
-        (db?.ToUpperInvariant(), schema?.ToUpperInvariant(), name.ToUpperInvariant(), kind);
+    internal bool HasPartialColumns => Use.Snapshot.SourceKind == "catalog" && Use.Snapshot.Coverage.Columns != "provided";
 }

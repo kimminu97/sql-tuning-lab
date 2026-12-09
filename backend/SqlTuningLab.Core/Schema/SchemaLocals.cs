@@ -40,7 +40,10 @@ internal sealed class SchemaLocals
         var refs = structure.References.ToLookup(item => item.ObjectKey);
         var calls = structure.Statements.Where(item => item.CallKind is not null)
             .ToLookup(item => item.ProcedureKey ?? "script");
-        foreach (var item in structure.Objects.Where(o => o.Kind is "local-temp" or "global-temp" or "table-variable" or "table-parameter"))
+        var localObjects = structure.Objects.Where(o => o.Kind is "local-temp" or "global-temp" or "table-variable" or "table-parameter").ToArray();
+        var names = localObjects.GroupBy(item => (item.ScopeKey, item.Kind))
+            .ToDictionary(group => group.Key, group => group.ToLookup(item => item.Name, SchemaLookup.IdentifierVariants));
+        foreach (var item in localObjects)
         {
             var references = refs[item.Key].ToArray();
             var origins = references.Where(refs => refs.Role is "create" or "declare" &&
@@ -53,6 +56,7 @@ internal sealed class SchemaLocals
                 definitions.TryAdd(index, SchemaDdl.FromDefinition(null, null, definition.Name, item.Kind, definition.Definition, sql));
             if (definition.Type is not null) tvps.TryAdd(index, definition.Type);
             var uncertain = item.Kind == "global-temp" || item.Flags.Any(Uncertain.Contains) ||
+                names[(item.ScopeKey, item.Kind)][item.Name].Any(other => other.Name != item.Name) ||
                 references.Any(row => row.Role is "alter" or "drop") ||
                 item.Kind == "local-temp" && calls[item.ScopeKey].Any() ||
                 statements[origin.StatementKey].Context.Count != 0;
