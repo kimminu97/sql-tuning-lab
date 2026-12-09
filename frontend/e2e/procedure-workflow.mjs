@@ -58,6 +58,33 @@ export async function procedureTemps(page) {
   await detail(page).getByRole('heading', { name: '문장 5 · UPDATE' }).waitFor();
 }
 
+export async function procedureFinalAccuracy(page) {
+  const update = 'UPDATE t SET t.Id=s.Id FROM dbo.Source s JOIN #t t ON t.Id=s.Id;';
+  const data = await (await runSql(page, [
+    '-- 한글 🧪', 'CREATE TABLE #t(Id int);', update, 'DROP TABLE #t;', 'CREATE TABLE #t(Id bigint);',
+    'IF @Flag=1 UPDATE #t SET Id=2; ELSE UPDATE #t SET Id=3;',
+    'DELETE t FROM dbo.Source s JOIN #t t ON t.Id=s.Id;',
+  ].join('\r\n'))).json();
+  const temp = data.structure.objects.find(object => object.name === '#t');
+  assert.equal(temp.columns, null);
+  assert.equal(data.structure.reviews.filter(review => review.kind === 'temp-repeated-update').length, 0);
+  await summary(page).press('Enter');
+  await rows(page).getByRole('button', { name: '문장 2 · UPDATE', exact: true }).press('Enter');
+  await detail(page).getByRole('button', { name: /^UPDATE 대상 · #t/ }).waitFor();
+  await page.keyboard.press('Control+c');
+  await page.waitForFunction(async expected => (await navigator.clipboard.readText()) === expected, update);
+  await tab(page, '객체 및 임시 객체').press('Enter');
+  await tab(page, '#t').press('Enter');
+  await panel(page).getByText(/이름 재사용에 따른 실제 생존 범위 미확인/).waitFor();
+  await tab(page, '데이터 흐름').press('Enter');
+  const list = panel(page).locator('.structure-flow ul');
+  await list.getByText(/문장 2 · UPDATE → #t · 쓰기/).waitFor();
+  await list.getByText(/문장 8 · DELETE → #t · 쓰기/).waitFor();
+  await panel(page).getByText('관계 그래프 열기', { exact: true }).press('Enter');
+  await panel(page).getByLabel('객체와 문장 데이터 흐름 그래프').getByRole('button', { name: '문장 8 · DELETE' }).press('Enter');
+  await detail(page).getByRole('heading', { name: '문장 8 · DELETE' }).waitFor();
+}
+
 export async function procedureControls(page) {
   const sql = [
     'DECLARE c CURSOR LOCAL FAST_FORWARD FOR SELECT Id FROM dbo.Input;', 'OPEN c;',

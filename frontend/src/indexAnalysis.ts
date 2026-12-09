@@ -5,7 +5,7 @@ export const indexRoles = ['EQUALITY', 'INEQUALITY', 'INCLUDE'] as const;
 export type IndexRole = typeof indexRoles[number];
 export const indexHoldLabels = {
   target: 'Database·Schema·Table 중 정확히 해석할 수 없는 식별자가 있음',
-  'unsupported-target': '일시 개체의 범위 또는 저장 방식 확인 필요',
+  'unsupported-target': '원격 또는 일시 개체의 범위와 저장 방식 확인 필요',
   'column-groups': '누락·중복 또는 지원 범위 밖 컬럼 역할',
   identifier: '해석할 수 없는 컬럼 식별자',
   'column-identity': '컬럼 이름과 ColumnId 기록이 상충함',
@@ -52,7 +52,8 @@ export type IndexAccess = { statement: PlanStatement; plan: QueryPlan; op: PlanO
 export type IndexAnalysis = {
   proposals: IndexProposal[]; groups: number; targets: Map<string, string[]>; compositions: Map<string, IndexProposal[]>;
   relationships: IndexRelationship[]; relationshipCounts: Record<RelationshipKind, number>;
-  unreviewedPairs: number; relationshipTotal: number; eligible: number; holds: Partial<Record<IndexHold, number>>;
+  possiblePairs: number; reviewedPairs: number; ineligiblePairs: number; unreviewedPairs: number;
+  relationshipTotal: number; eligible: number; holds: Partial<Record<IndexHold, number>>;
   access: IndexAccess[]; accessByTarget: Map<string, IndexAccess[]>; accessCounts: Record<AccessKind, number>; impactRange: [number, number] | null;
 };
 const perTargetPairs = 5000;
@@ -78,7 +79,8 @@ export function draftKeyLimit(build?: string | null) {
 function fromProposal(statement: PlanStatement, raw: MissingIndex, index: number, plan: QueryPlan | undefined,
   group: MissingIndexGroupRecord | undefined, keyLimit: number, lookup: boolean): IndexProposal {
   const object = [raw.database, raw.schema, raw.table].map(identifier);
-  const target = object.every((part): part is string => part !== null) ? object : null;
+  const target = raw.review?.draft.holdReason !== 'unsupported-target' &&
+    object.every((part): part is string => part !== null) ? object : null;
   const targetKey = target ? JSON.stringify(target) : null;
   const columns: Columns = { EQUALITY: [], INEQUALITY: [], INCLUDE: [] };
   for (const [role, values] of Object.entries({ EQUALITY: raw.equality, INEQUALITY: raw.inequality, INCLUDE: raw.include })) {
@@ -211,8 +213,10 @@ export function analyzeIndexes(statements: readonly PlanStatement[], build?: str
   const relationCounts: IndexAnalysis['relationshipCounts'] = { contains: 0, reordered: 0, prefix: 0, overlap: 0, roles: 0 };
   let inspected = 0;
   let available = 0;
+  let layoutCount = 0;
   for (const table of layouts.values()) {
     const variants = [...table.values()];
+    layoutCount += variants.length;
     available += variants.length * (variants.length - 1) / 2;
     let withinTable = 0;
     for (let i = 0; i < variants.length && withinTable < perTargetPairs && inspected < maximumPairs; i++) {
@@ -226,8 +230,10 @@ export function analyzeIndexes(statements: readonly PlanStatement[], build?: str
       }
     }
   }
+  const possible = layoutCount * (layoutCount - 1) / 2;
   const result: IndexAnalysis = { proposals, groups: groupByKey.size, targets, compositions, relationships: relationRows,
     relationshipCounts: relationCounts, relationshipTotal: Object.values(relationCounts).reduce((sum, count) => sum + count, 0),
+    possiblePairs: possible, reviewedPairs: inspected, ineligiblePairs: possible - available,
     unreviewedPairs: available - inspected, access, accessByTarget, accessCounts, eligible, holds,
     impactRange: Number.isFinite(minImpact) ? [minImpact, maxImpact] : null };
   scope.set(cacheKey, result);

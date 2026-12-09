@@ -47,6 +47,7 @@ export function IndexSchemaEvidence({ assessment, failed }: { assessment?: Schem
         <ul>{assessment.relations.slice(page * 25, page * 25 + 25).map((row, index) => <li key={index}>
           {row.name ?? '이름 미기록'} · {indexRelationLabel(row.relation)} · 공통 Key {row.commonKeys}개 · {row.kind}
           {row.filtered && ' · 필터 있음'}{row.unique && ' · UNIQUE'}{row.disabled && ' · 비활성'}{row.hypothetical && ' · 가상'}
+          {!!row.missingIncludes?.length && <span> · 명시적 구성에 없는 후보 INCLUDE {row.missingIncludes.join(', ')}</span>}
         </li>)}</ul>
       </>}
       {!!assessment.implicitLocatorKeys.length && <p>클러스터링 행 로케이터 참고 · {assessment.implicitLocatorKeys.join(', ')}</p>}

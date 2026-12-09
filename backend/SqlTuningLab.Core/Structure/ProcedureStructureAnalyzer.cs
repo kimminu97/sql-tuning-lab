@@ -275,12 +275,15 @@ internal sealed partial class ProcedureStructureAnalyzer
         var byObject = references.ToLookup(item => item.ObjectKey, StringComparer.Ordinal);
         var dynamicScopes = statements.Where(node => node.CallKind is "dynamic-literal" or "dynamic-expression" or "sp-executesql" or "unresolved")
             .Select(node => node.ProcedureKey ?? "script").ToHashSet(StringComparer.Ordinal);
+        var boundaries = statements.Where(node => node.CallKind is not null || node.Flags.Contains("possible-exit") ||
+            node.Kind is nameof(RollbackTransactionStatement) or nameof(LabelStatement))
+            .GroupBy(node => node.ProcedureKey ?? "script", StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Select(node => node.LexicalOrder).ToArray(), StringComparer.Ordinal);
         var loops = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var item in objects)
         {
             var usage = byObject[item.Key].ToArray();
             var reads = usage.Where(entry => entry.Role == "read").ToArray();
-            var updates = usage.Where(entry => entry.Role == "update").ToArray();
             var definitions = usage.Where(entry => entry.Role is "create" or "declare").ToArray();
             void Add(string kind, IEnumerable<StructureReference> evidence)
             {
@@ -303,19 +306,26 @@ internal sealed partial class ProcedureStructureAnalyzer
                 var lastUse = ordinary.Select(entry => entry.Range.SourceStart).DefaultIfEmpty(-1).Max();
                 if (definitions.Length > 1 || usage.Any(entry => entry.Role == "drop" && entry.Range.SourceStart < lastUse))
                     item.Flags.Add("lifetime-uncertain");
+                if (item.Flags.Contains("lifetime-uncertain"))
+                {
+                    item.Columns = null;
+                    item.Constraints = 0;
+                    item.DeclaredIndexes = 0;
+                }
                 if (dynamicScopes.Contains(item.ScopeKey) || item.Kind == "global-temp" && dynamicScopes.Count > 0)
                     item.Flags.Add("dynamic-scope-uncertain");
                 if (item.Kind == "table-variable") Add("table-variable", usage);
                 else
                 {
-                    if (updates.Select(entry => entry.StatementKey).Distinct().Skip(1).Any())
+                    foreach (var updates in UpdateGroups(usage, byStatement, boundaries))
                         Add("temp-repeated-update", updates);
                     if (reads.Length > 0 && ordinary.Count() >= 3) Add("temp-usage", ordinary);
                 }
             }
             if (item.Kind == "cte" && reads.Length > 1) Add("cte-repeated", reads);
             if (item.Kind == "cursor") Add("cursor-processing", usage);
-            foreach (var entry in usage.Where(entry => entry.Role is "insert" or "update" or "delete" or "merge" or "select-into" or "output"))
+            foreach (var entry in usage.Where(entry => item.Kind != "unresolved" &&
+                entry.Role is "insert" or "update" or "delete" or "merge" or "select-into" or "output"))
                 foreach (var frame in byStatement[entry.StatementKey].Context.Where(frame => frame.Kind == "while"))
                 {
                     if (!loops.TryGetValue(frame.StatementKey, out var members)) loops.Add(frame.StatementKey, members = []);
@@ -331,5 +341,28 @@ internal sealed partial class ProcedureStructureAnalyzer
             result.Add(new(node.CallKind is "static" or "remote" ? "external-call" : "dynamic-call",
                 node.ProcedureKey ?? node.BatchKey, null, [node.Key], 1));
         return result;
+    }
+
+    private static IEnumerable<List<StructureReference>> UpdateGroups(
+        IReadOnlyList<StructureReference> usage, Dictionary<string, StructureStatement> statements,
+        Dictionary<string, int[]> boundaries)
+    {
+        var groups = new Dictionary<(string Scope, int Definition, int Boundary, string Context), List<StructureReference>>();
+        var definition = 0;
+        foreach (var entry in usage)
+        {
+            if (entry.Role is "create" or "drop" or "alter") definition++;
+            if (entry.Role != "update") continue;
+            var node = statements[entry.StatementKey];
+            var scope = node.ProcedureKey ?? "script";
+            var stops = boundaries.GetValueOrDefault(scope);
+            var boundary = stops is null ? 0 : ~Array.BinarySearch(stops, node.LexicalOrder);
+            // A repeat within the same lexical branch is reviewable. Calls, rollback and possible exits split the evidence.
+            var context = string.Join('/', node.Context.Select(frame => $"{frame.StatementKey}:{frame.Kind}"));
+            var key = (scope, definition, boundary, context);
+            if (!groups.TryGetValue(key, out var group)) groups.Add(key, group = []);
+            group.Add(entry);
+        }
+        return groups.Values.Where(group => group.Select(entry => entry.StatementKey).Distinct().Skip(1).Any());
     }
 }

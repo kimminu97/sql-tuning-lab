@@ -176,9 +176,11 @@ function validateSchemaSummary(value: unknown) {
   const indexes = shape(summary.indexes, ['reviewed', 'unreviewed', 'keyChecks', 'relations']);
   for (const key of ['reviewed', 'unreviewed', 'keyChecks']) countValue(indexes[key]);
   if (Number(indexes.keyChecks) > Number(indexes.reviewed)) invalid();
+  const relationKeys = Object.hasOwn(object(indexes.relations), 'availability-unknown')
+    ? indexRelationKeys : indexRelationKeys.filter(key => key !== 'availability-unknown');
   for (const [group, keys] of [
     [summary.counts, schemaCountKeys], [summary.bindings, bindingKeys], [summary.requirements, requirementKeys],
-    [indexes.relations, indexRelationKeys],
+    [indexes.relations, relationKeys],
   ] as const) for (const count of Object.values(shape(group, keys))) countValue(count);
 }
 

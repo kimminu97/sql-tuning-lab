@@ -17,6 +17,8 @@ export function reportIndexReview(plan: PlanResult): ReportSource {
       ...(model.relationshipTotal ? [tableBlock('인덱스 구성 관계', ['관계', '건수'],
         relationshipKinds.map(kind => [relationshipLabels[kind], String(model.relationshipCounts[kind])]))] : []),
       ...(model.unreviewedPairs ? [textBlock('비교 한도로 미검토한 구성 쌍 ' + model.unreviewedPairs + '개')] : []),
+      ...(model.possiblePairs ? [textBlock('가능한 구성 쌍 ' + model.possiblePairs + '개 · 검토 ' + model.reviewedPairs +
+        '개 · 대상 외 ' + model.ineligiblePairs + '개')] : []),
       ...(Object.keys(model.holds).length ? [tableBlock('인덱스 SQL 생성 보류', ['사유', '건수'],
         Object.entries(model.holds).map(([key, count]) => [indexHoldLabels[key as IndexHold], String(count)]))] : []),
     ],

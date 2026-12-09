@@ -293,7 +293,7 @@ test.each([1, 2])('redacts schema names and restores only allowlisted V%i eviden
   };
   const schema = summarizeSchema(source,
     { diagnostics: [], candidates: [], typedReferences: 4, bindingCounts: { bound: 5, [sentinel]: 1 } },
-    { reviewed: 2, unreviewed: 3, keyChecks: 2, relations: { exact: 1, [sentinel]: 1 } }, 5);
+    { reviewed: 2, unreviewed: 3, keyChecks: 2, relations: { exact: 1, 'availability-unknown': 1, [sentinel]: 1 } }, 5);
   const snapshot = captureSnapshot(null, null, null, '0.1.0', createdAt, undefined, schema)!;
   const saved = makeProject(version === 2 ? selected : draft, identity, snapshot, updatedAt);
   expect(saved.schemaVersion).toBe(version);
@@ -301,6 +301,10 @@ test.each([1, 2])('redacts schema names and restores only allowlisted V%i eviden
   expect(serialized).not.toContain(sentinel);
   const history = validateProject(parseProjectJson(serialized)).content.snapshot!;
   expect(history.schema).toEqual(schema);
+  expect(history.schema?.indexes.relations['availability-unknown']).toBe(1);
+  const legacy = JSON.parse(serialized);
+  delete legacy.content.snapshot.schema.indexes.relations['availability-unknown'];
+  expect(validateProject(legacy).content.snapshot?.schema?.indexes.relations.exact).toBe(1);
   const document = buildReport({ ...draft, authoredAt: createdAt }, {
     analysis: null, plan: null, comparison: null, schemaSummary: schema,
     archive: { snapshot: history, needsSources: true },

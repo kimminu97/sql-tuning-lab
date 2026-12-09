@@ -14,6 +14,7 @@ internal static class SchemaTypes
 
     public static SchemaType Read(DataTypeReference? node)
     {
+        if (node is XmlDataTypeReference) return new("xml", "xml", false, -1, null, null);
         if (node is not SqlDataTypeReference sql)
             return new(node is null ? "unknown" : string.Join(".", node.Name.Identifiers.Select(id => id.Value)),
                 null, node is UserDataTypeReference ? true : null, null, null, null);

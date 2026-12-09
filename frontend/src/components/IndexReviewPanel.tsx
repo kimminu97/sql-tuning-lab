@@ -4,7 +4,7 @@ import { holdLabels } from '../bottleneckAnalysis';
 import { accessRuntime, analyzeIndexes, indexGuide, indexHoldLabels, indexRoles, relationshipLabels, repeatedCompositions,
   type IndexAccess, type IndexAnalysis, type IndexProposal } from '../indexAnalysis';
 import type { PlanDiagnosticLink } from './BottleneckPanel';
-import { schemaIndexRequest } from '../schema/schemaApi';
+import { canCompareSchemaIndex, schemaIndexRequest } from '../schema/schemaApi';
 import { useSchema } from '../schema/schemaContext';
 import { IndexSchemaEvidence, schemaIndexHold } from '../schema/SchemaPlanEvidence';
 import type { SchemaIndexAssessment } from '../schema/schemaModels';
@@ -48,10 +48,11 @@ export function DraftControls({ item, build, onAssessment }: { item: IndexPropos
   onAssessment?: (key: string, value: SchemaIndexAssessment) => void }) {
   const [draft, setDraft] = useState<SchemaIndexAssessment['draft']>(null);
   const schema = useSchema()?.active;
+  const compareSchema = !!schema && canCompareSchemaIndex(item.raw);
   const [assessment, setAssessment] = useState<SchemaIndexAssessment>();
   const [reviewError, setReviewError] = useState(false);
   useEffect(() => {
-    if (!schema) return;
+    if (!schema || !compareSchema) return;
     const request = new AbortController();
     void schemaIndexRequest(schema, build, item.raw, false, request.signal).then(value => {
       if (!request.signal.aborted) {
@@ -60,13 +61,13 @@ export function DraftControls({ item, build, onAssessment }: { item: IndexPropos
       }
     }, () => { if (!request.signal.aborted) setReviewError(true); });
     return () => request.abort();
-  }, [schema, build, item.key, item.raw, onAssessment]);
+  }, [schema, compareSchema, build, item.key, item.raw, onAssessment]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   async function generate() {
-    if (schema && (!assessment || assessment.state !== 'bound' || assessment.holdReason)) return;
+    if (item.hold || schema && (!assessment || assessment.state !== 'bound' || assessment.holdReason)) return;
     active.current?.abort();
     const request = new AbortController();
     active.current = request;
@@ -97,7 +98,7 @@ export function DraftControls({ item, build, onAssessment }: { item: IndexPropos
     <h5>검토용 인덱스 SQL</h5>
     <p>대상 DB · {item.target?.[0] ?? '확인 보류'} · 실행 전에 연결 대상과 인덱스명 충돌을 확인하세요.</p>
     <p>Equality → Inequality 순으로 구성하고, 역할 안에서는 XML 기록 순서를 사용합니다. 최적 Key 순서는 미확인입니다.</p>
-    {schema ? <IndexSchemaEvidence assessment={assessment} failed={reviewError} /> :
+    {compareSchema ? <IndexSchemaEvidence assessment={assessment} failed={reviewError} /> :
       <p>기존 인덱스 정의·자료형·Key 바이트·계산 열·저장 방식·인덱스명·권한·저장 공간은 미확인입니다.</p>}
     {item.duplicates > 0 && <p>같은 역할의 확인된 중복 {item.duplicates}개는 초안에서 한 번만 사용합니다. 원본은 아래 컬럼 구성에 표시됩니다.</p>}
     <button type="button" disabled={busy || item.hold !== null || !!schema && (!assessment || assessment.state !== 'bound' || !!assessment.holdReason)} onClick={() => void generate()}>검토용 SQL 생성</button>
@@ -295,6 +296,7 @@ function IndexReview({ result, requested, navigate, linkedDiagnostics }: Props) 
       <ul>{Object.entries(model.relationshipCounts).map(([kind, count]) => <li key={kind}>
         {relationshipLabels[kind as keyof typeof relationshipLabels]} {count}개</li>)}</ul>
       {model.unreviewedPairs > 0 && <p>비교 한도로 미검토한 구성 쌍 {model.unreviewedPairs}개</p>}
+      {model.possiblePairs > 0 && <p>가능한 구성 쌍 {model.possiblePairs}개 · 검토 {model.reviewedPairs}개 · 대상 외 {model.ineligiblePairs}개</p>}
       {model.relationshipTotal > model.relationships.length && <p>관계 상세는 처음 {model.relationships.length}개를 표시합니다.</p>}
       {model.relationships.slice(relationPage * pageSize, (relationPage + 1) * pageSize).map(row =>
         <article className="index-card" key={row.left.key + '/' + row.right.key}>

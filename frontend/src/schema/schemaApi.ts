@@ -44,6 +44,12 @@ export const evaluateSchema = (sql: string, schema: SchemaUse, signal: AbortSign
   schemaRequest<SqlSchemaEvidence>('evaluate', { sql, schema: { ...schema, planConfirmed: false } }, signal);
 export const existingSchemaIndexes = (schema: SchemaUse, objectIndex: number, signal: AbortSignal) =>
   schemaRequest<ExistingPairs>('existing-indexes', { schema, objectIndex }, signal);
+
+export function canCompareSchemaIndex(item: MissingIndex) {
+  const hold = item.review?.draft.holdReason;
+  return hold == null || hold === 'column-limit';
+}
+
 function proposal(item: MissingIndex, build?: string | null) {
   return {
     database: item.database, schema: item.schema, table: item.table, build: build ?? null,
@@ -58,8 +64,9 @@ export const schemaIndexRequest = (schema: SchemaUse, build: string | null | und
   schemaRequest<SchemaIndexAssessment>('index', { schema, generate, proposal: proposal(item, build) }, signal);
 
 export async function summarizeSchemaIndexes(schema: SchemaUse, build: string | null, items: MissingIndex[], signal: AbortSignal) {
-  const limit = 512;
+  const eligible = items.filter(canCompareSchemaIndex).slice(0, 512);
+  if (!eligible.length) return { reviewed: 0, unreviewed: items.length, keyChecks: 0, relations: {} };
   const result = await schemaRequest<IndexSummary>('index-summary',
-    { schema, proposals: items.slice(0, limit).map(item => proposal(item, build)) }, signal);
-  return { ...result, unreviewed: result.unreviewed + Math.max(0, items.length - limit) };
+    { schema, proposals: eligible.map(item => proposal(item, build)) }, signal);
+  return { ...result, unreviewed: result.unreviewed + items.length - eligible.length };
 }

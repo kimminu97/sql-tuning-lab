@@ -28,6 +28,12 @@
 | B5-04 | DB 및 기본 Schema 범위 · Confirmed · P1 | 다른 DB의 생략 Schema에 현재 기본값을 적용했다. [재현](schema-analysis-final-validation.md#수정-전후-동일-반례) | 현재 입력 문맥에만 기본 Schema와 DB 미지정 DDL을 적용한다. | 13-B-5 · 수정 및 검증 완료 |
 | B5-05 | 카탈로그의 자료형·PK 모순 · Confirmed · P1 | false 별칭 표시와 자료형 불일치, nullable PK 모순을 받았다. [재현](schema-analysis-final-validation.md#수정-전후-동일-반례) | 합성 JSON을 거부하고 마지막 정상 스냅샷을 보존한다. | 13-B-5 · 수정 및 검증 완료 |
 | B5-06 | DDL 별칭 및 저장 길이 · Confirmed · P1 | 범위 밖 float 정밀도를 수용했고, 스칼라 별칭 선언 때문에 테이블 정보가 부분 확인으로 내려갔다. [재현](schema-analysis-final-validation.md#수정-전후-동일-반례) | 잘못된 선언을 거부하고 알려진 별칭형의 기본형 전용 생성을 차단한다. | 13-B-5 · 수정 및 검증 완료 |
+| B6-01 | Missing Index 소유·ColumnId · Confirmed · P1 | 예외 Server 속성 또는 목표 안의 모순된 ID를 정상 제안으로 해석했다. [재현](index-and-procedure-final-validation.md#수정-전후-동일-반례) | 접근 근거, 생성 및 스키마 비교에서 충돌을 보류한다. | 13-B-6 · 수정 및 검증 완료 |
+| B6-02 | 인덱스 구성·상태 · Confirmed · P1 | 가용성 미기록 및 모순된 클러스터형 기록을 비교 근거에 사용하고 접두부의 INCLUDE 차이를 제공하지 않았다. [재현](index-and-procedure-final-validation.md#수정-전후-동일-반례) | 가용성, 순서, 명시적 보유 컬럼과 Row Locator 참고를 구분한다. | 13-B-6 · 수정 및 검증 완료 |
+| B6-03 | 비교 쌍 분모 · Confirmed · P2 | 비교 대상 외 쌍이 자원 한도로 보류한 수에 포함됐다. [재현](index-and-procedure-final-validation.md#수정-전후-동일-반례) | 가능한 쌍, 비교 대상 외, 실제 검토와 한도 보류를 분리한다. | 13-B-6 · 수정 및 검증 완료 |
+| B6-04 | 초안 자료형 및 식별자 · Confirmed · P1 | 확인된 고정폭 한도와 XML Key 제한을 미확인으로 낮추거나 Collation 식별자 충돌에서 초안을 만들었다. [재현](index-and-procedure-final-validation.md#수정-전후-동일-반례) | 확인된 한도·지원 자료형 및 이름 충돌에 따라 생성을 보류한다. | 13-B-6 · 수정 및 검증 완료 |
+| B6-05 | 프로시저 DML 대상 · Confirmed · P1 | Collation 변형 별칭과 READONLY 테이블 매개변수를 확인된 쓰기 대상으로 연결했다. [재현](index-and-procedure-final-validation.md#수정-전후-동일-반례) | 원문 상 쓰기 위치는 유지하고 확인된 쓰기 그래프 연결은 보류한다. | 13-B-6 · 수정 및 검증 완료 |
+| B6-06 | 임시 객체 수명 및 UPDATE · Confirmed · P1 | 재생성·호출·종료·롤백·대체 분기를 건너 반복 근거를 합쳤고 첫 선언 컬럼을 그대로 표시했다. [재현](index-and-procedure-final-validation.md#수정-전후-동일-반례) | 안전을 판단할 수 있는 범위의 구조적 후보만 표시한다. | 13-B-6 · 수정 및 검증 완료 |
 
 B1-01은 `SELECT Id FROM dbo.T WHERE YEAR(D)=2026;`과 기존 [합성 계획 생성기](../../frontend/e2e/schema-workflow.mjs)의 `schemaPlan()`으로 재현했다. B1-02는 아래 SQL을 앱에 입력하고 종합 목록의 SQL011 상세를 연다. 두 관계 버튼 모두 같은 SQL002 항목으로 이동한다.
 

@@ -1,16 +1,20 @@
+using System.Numerics;
 using SqlTuningLab.Core.ExecutionPlans;
 
 namespace SqlTuningLab.Core.Schema;
 
 public sealed record SchemaIndexRelation(string? Name, string Relation, int CommonKeys, bool? Unique, bool? Filtered,
-    bool? Disabled, bool? Hypothetical, string Kind);
+    bool? Disabled, bool? Hypothetical, string Kind, IReadOnlyList<string>? MissingIncludes = null);
 public sealed record SchemaIndexAssessment(string State, string? HoldReason, int? KeyBytes, int? FixedBytes, int? KeyCount,
     int? KeyByteLimit, int? KeyCountLimit, string KeyStatus, bool? IndexesComplete,
     IReadOnlyList<SchemaIndexRelation> Relations, IReadOnlyList<string> ImplicitLocatorKeys,
     IndexDraftResult? Draft = null, int Unreviewed = 0);
 public sealed record SchemaIndexSummary(int Reviewed, int Unreviewed, int KeyChecks, IReadOnlyDictionary<string, int> Relations);
 public sealed record ExistingIndexPair(string? Left, string? Right, string Relation, int CommonKeys);
-public sealed record ExistingIndexPairs(IReadOnlyList<ExistingIndexPair> Rows, long Unreviewed);
+public sealed record ExistingIndexPairs(IReadOnlyList<ExistingIndexPair> Rows, long Unreviewed, long Possible, long Ineligible)
+{
+    public int Reviewed => Rows.Count;
+}
 
 public static class SchemaIndexReview
 {
@@ -87,13 +91,14 @@ public static class SchemaIndexReview
         int? countLimit = version is null ? null : version >= 13 ? 32 : 16;
         var unsupported = keys.Any(column => column.Type.MaxLength == -1 ||
             column.Type.SystemName is "image" or "ntext" or "text" or "xml" or "geography" or "geometry" or "vector");
-        var unknownType = keys.Any(column => column.Computed || column.Type.Alias != false ||
-            column.Type.SystemName is null || !SchemaTypes.Supported.Contains(column.Type.SystemName) ||
-            column.Type.MaxLength is null or <= 0);
-        var bytes = unknownType ? (int?)null : keys.Sum(column => column.Type.MaxLength!.Value);
-        var fixedBytes = unknownType ? (int?)null : keys.Where(column => !Variable(column.Type.SystemName))
-            .Sum(column => column.Type.MaxLength!.Value);
-        var hardLimit = countLimit < keys.Count || fixedBytes > byteLimit;
+        var sized = keys.Where(column => !column.Computed && column.Type.Alias == false &&
+            column.Type.SystemName is { } name && SchemaTypes.Supported.Contains(name) &&
+            column.Type.MaxLength is > 0).ToArray();
+        var unknownType = sized.Length != keys.Count;
+        var bytes = unknownType ? (int?)null : sized.Sum(column => column.Type.MaxLength!.Value);
+        var knownFixedBytes = sized.Where(column => !Variable(column.Type.SystemName)).Sum(column => column.Type.MaxLength!.Value);
+        var fixedBytes = unknownType ? (int?)null : knownFixedBytes;
+        var hardLimit = countLimit < keys.Count || knownFixedBytes > byteLimit;
         var exceedsVariable = bytes > byteLimit && !hardLimit;
         var keyStatus = unsupported ? "unsupported-key" : hardLimit ? "hard-limit" : unknownType ? "type-unknown" :
             byteLimit is null ? "version-unknown" : exceedsVariable ? "declared-over-variable" : "within-declared-limit";
@@ -101,15 +106,21 @@ public static class SchemaIndexReview
             prepared.Keys.ToArray(), Enumerable.Repeat<bool?>(false, keys.Count).ToArray(),
             prepared.Includes.ToHashSet(StringComparer.Ordinal));
         const int maxIndexReview = 1024;
-        var known = obj.Indexes.Take(maxIndexReview).Select(LayoutOf).ToArray();
-        var relations = known.Select(existing => (Existing: existing, Relation: Relate(proposed, existing)))
+        var catalogState = use.Snapshot.SourceKind == "catalog";
+        var relations = obj.Indexes.Take(maxIndexReview).Select(LayoutOf)
+            .Select(existing => (Existing: existing, Relation: Relate(proposed, existing, catalogState)))
             .Where(row => row.Relation.Relation != "none").Select(row =>
                 new SchemaIndexRelation(row.Existing.Metadata.Name, row.Relation.Relation, row.Relation.Common,
                     row.Existing.Metadata.Unique, row.Existing.Metadata.Filtered, row.Existing.Metadata.Disabled,
-                    row.Existing.Metadata.Hypothetical, row.Existing.Metadata.Kind)).ToArray();
-        var implicitKeys = known.Where(existing => existing.Metadata.Kind == "clustered" && existing.Metadata.Disabled == false)
-            .SelectMany(existing => existing.Keys).Distinct(StringComparer.Ordinal).Except(proposed.Keys)
-            .Except(proposed.Includes).ToArray();
+                    row.Existing.Metadata.Hypothetical, row.Existing.Metadata.Kind,
+                    row.Relation.Relation is "key-prefix" or "exact" or "includes-covered" or "includes-extension" or "includes-different"
+                        ? prepared.Includes.Where(column => !row.Existing.Includes.Contains(column) &&
+                            !row.Existing.Keys.Contains(column, StringComparer.Ordinal)).ToArray()
+                        : null)).ToArray();
+        var clustered = obj.Indexes.Where(index => index.Kind == "clustered").Take(2).ToArray();
+        var implicitKeys = clustered is [{ Disabled: false, Hypothetical: false, Filtered: false } locator]
+            ? LayoutOf(locator).Keys.Except(proposed.Keys, StringComparer.Ordinal).Except(proposed.Includes, StringComparer.Ordinal).ToArray()
+            : [];
         var build = version is { } knownVersion ? $"{knownVersion}.0" : input.Build;
         var suggestedName = IndexDraftService.DraftName(prepared);
         var collision = obj.Indexes.Any(index => string.Equals(index.Name, suggestedName, StringComparison.OrdinalIgnoreCase));
@@ -127,27 +138,50 @@ public static class SchemaIndexReview
         SchemaInput.ValidateUse(use);
         if (objectIndex < 0 || objectIndex >= use.Snapshot.Objects.Count) throw new SchemaInputException("object");
         var indexes = use.Snapshot.Objects[objectIndex].Indexes.Select(LayoutOf).ToArray();
-        var candidates = indexes.Where(item => Rowstore(item.Metadata) && item.Keys.Length > 0)
-            .SelectMany((item, i) => item.Keys.Distinct(StringComparer.Ordinal).Select(key => (key, i, item)))
-            .ToLookup(row => row.key, StringComparer.Ordinal);
-        const int maxPairs = 2048;
-        var seen = new HashSet<(int, int)>();
-        var rows = new List<ExistingIndexPair>();
-        foreach (var group in candidates)
-        {
-            foreach (var left in group)
+        var candidates = indexes.Where(item => Rowstore(item.Metadata)).ToArray();
+        var wordCount = (candidates.Length + 63) / 64;
+        var byKey = candidates.SelectMany((item, i) => item.Keys.Select(key => (key, i)))
+            .GroupBy(row => row.key, StringComparer.Ordinal).ToDictionary(group => group.Key, group =>
             {
-                foreach (var right in group)
+                var positions = group.Select(row => row.i).ToArray();
+                if (positions.Length < 64) return (Positions: positions, Mask: (ulong[]?)null);
+                var mask = new ulong[wordCount];
+                foreach (var i in positions) mask[i / 64] |= 1UL << (i % 64);
+                return (Positions: positions, Mask: (ulong[]?)mask);
+            }, StringComparer.Ordinal);
+        const int maxPairs = 2048;
+        var rows = new List<ExistingIndexPair>();
+        var pool = new ulong[wordCount];
+        long comparable = 0;
+        for (var i = 0; i < candidates.Length; i++)
+        {
+            var left = candidates[i];
+            Array.Clear(pool);
+            foreach (var key in left.Keys)
+            {
+                var (positions, mask) = byKey[key];
+                if (mask is null)
+                    foreach (var j in positions) pool[j / 64] |= 1UL << (j % 64);
+                else
+                    for (var word = i / 64; word < wordCount; word++) pool[word] |= mask[word];
+            }
+            // Count each comparable pair once, even if it shares several keys. Only evaluate rows within the budget.
+            pool[i / 64] &= (ulong.MaxValue << (i % 64)) & ~(1UL << (i % 64));
+            for (var word = i / 64; word < wordCount; word++)
+            {
+                var current = pool[word];
+                comparable += BitOperations.PopCount(current);
+                while (current != 0 && rows.Count < maxPairs)
                 {
-                    if (left.i >= right.i || !seen.Add((left.i, right.i))) continue;
-                    var relation = Relate(left.item, right.item);
-                    rows.Add(new(left.item.Metadata.Name, right.item.Metadata.Name, relation.Relation, relation.Common));
-                    if (seen.Count >= maxPairs)
-                        return new(rows, Math.Max(0, (long)indexes.Length * (indexes.Length - 1) / 2 - seen.Count));
+                    var right = candidates[word * 64 + BitOperations.TrailingZeroCount(current)];
+                    current &= current - 1;
+                    var relation = Relate(left, right, use.Snapshot.SourceKind == "catalog");
+                    rows.Add(new(left.Metadata.Name, right.Metadata.Name, relation.Relation, relation.Common));
                 }
             }
         }
-        return new(rows, 0);
+        var possible = (long)indexes.Length * (indexes.Length - 1) / 2;
+        return new(rows, comparable - rows.Count, possible, possible - comparable);
     }
 
     private static bool Rowstore(SchemaIndex index) => index.Kind is "clustered" or "nonclustered";
@@ -162,7 +196,7 @@ public static class SchemaIndexReview
             index.Columns.Where(column => column.Included).Select(column => column.Name).ToHashSet(StringComparer.Ordinal));
     }
 
-    private static (string Relation, int Common) Relate(Layout left, Layout right)
+    private static (string Relation, int Common) Relate(Layout left, Layout right, bool catalogState)
     {
         var common = left.Keys.Count(right.Keys.ToHashSet(StringComparer.Ordinal).Contains);
         if (!Rowstore(left.Metadata) || !Rowstore(right.Metadata)) return ("special-index", common);
@@ -170,6 +204,8 @@ public static class SchemaIndexReview
         if (left.Metadata.Filtered != false || right.Metadata.Filtered != false) return ("filtered-or-unknown", common);
         if (left.Metadata.Disabled == true || right.Metadata.Disabled == true ||
             left.Metadata.Hypothetical == true || right.Metadata.Hypothetical == true) return ("inactive", common);
+        if (catalogState && (left.Metadata.Disabled is null || right.Metadata.Disabled is null ||
+            left.Metadata.Hypothetical is null || right.Metadata.Hypothetical is null)) return ("availability-unknown", common);
         if (left.Metadata.Unique != right.Metadata.Unique || left.Metadata.PrimaryKey == true || right.Metadata.PrimaryKey == true ||
             left.Metadata.UniqueConstraint == true || right.Metadata.UniqueConstraint == true)
             return ("uniqueness-or-constraint", common);

@@ -4,7 +4,7 @@ export const schemaCountKeys = ['databases', 'objects', 'columns', 'indexes', 'c
 export const bindingKeys = ['bound', 'ambiguous', 'unknown-context', 'not-recorded', 'unsupported', 'conflict'] as const;
 export const requirementKeys = ['satisfied', 'not-satisfied', 'unknown', 'conflicting-evidence'] as const;
 export const indexRelationKeys = ['exact', 'includes-covered', 'includes-extension', 'includes-different', 'key-prefix', 'key-order',
-  'shared-key', 'direction-or-unknown', 'filtered-or-unknown', 'inactive', 'uniqueness-or-constraint', 'special-index'] as const;
+  'shared-key', 'direction-or-unknown', 'filtered-or-unknown', 'inactive', 'availability-unknown', 'uniqueness-or-constraint', 'special-index'] as const;
 export type IndexSummary = { reviewed: number; unreviewed: number; keyChecks: number; relations: Record<string, number> };
 export type SchemaSummary = {
   source: 'ddl' | 'catalog'; counts: Record<typeof schemaCountKeys[number], number>;

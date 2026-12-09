@@ -59,6 +59,7 @@ export const flagLabels: Readonly<Record<string, string>> = {
   'nested-cte-unconfirmed': '중첩 CTE의 내부 범위는 해석을 보류했습니다.',
   'target-alias-unconfirmed': '쓰기 대상 별칭 바인딩 보류',
   'target-unconfirmed': '쓰기 대상 바인딩 보류',
+  'read-only-target': 'READONLY 테이블 매개변수이거나 해당 이름과 충돌할 수 있어 쓰기 대상 바인딩을 보류했습니다.',
   'generated-rowset': '생성된 행 집합의 내부 원본 확인 불가',
   'remote-definition-unconfirmed': '원격 행 집합의 정의 미확인',
   'cursor-default-scope': '커서 LOCAL/GLOBAL 기본값은 DB 설정에 의존합니다.',

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.SqlServer.TransactSql.ScriptDom;
+using SqlTuningLab.Core.Schema;
 
 namespace SqlTuningLab.Core.ExecutionPlans;
 
@@ -98,7 +99,7 @@ public static class IndexDraftService
             input.ColumnGroups.Select(group => group!.Usage).Distinct(StringComparer.Ordinal).Count() != input.ColumnGroups.Count)
             return Result("column-groups");
 
-        var names = new Dictionary<string, (string Name, string Role, int? ColumnId)>(StringComparer.OrdinalIgnoreCase);
+        var names = new Dictionary<string, (string Name, string Role, int? ColumnId)>(SchemaLookup.IdentifierVariants);
         var ids = new Dictionary<int, string>();
         foreach (var role in Roles)
         {
@@ -139,6 +140,7 @@ public static class IndexDraftService
                 FileStreamOn: null, IndexOptions.Count: 0 } &&
             statement.Name.Value == name &&
             statement.OnName.Identifiers.Select(id => id.Value).SequenceEqual([schema, table], StringComparer.Ordinal) &&
+            statement.Columns.All(column => column.SortOrder == SortOrder.NotSpecified) &&
             statement.Columns.Select(column => column.Column.MultiPartIdentifier is { Identifiers: [var key] } ? key.Value : null)
                 .SequenceEqual(keys, StringComparer.Ordinal) &&
             statement.IncludeColumns.Select(column => column.MultiPartIdentifier is { Identifiers: [var included] } ? included.Value : null)

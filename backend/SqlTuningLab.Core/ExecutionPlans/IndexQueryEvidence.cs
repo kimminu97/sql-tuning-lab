@@ -23,10 +23,14 @@ internal sealed class IndexQueryEvidence(bool schemaObjects = false)
     private static readonly HashSet<string> SeekContainers = ["SeekPredicate", "SeekPredicateNew", "SeekPredicatePart", "SeekKeys",
         "Prefix", "StartRange", "EndRange", "RangeColumns", "IsNotNull"];
     private readonly Dictionary<(string Database, string Schema, string Table), int> targets = new();
-    private readonly Dictionary<(int Target, string Column), int?> proposedColumns = new();
+    private readonly Dictionary<(int Target, string Column), int> proposedColumns = new();
+    private readonly Dictionary<(int Target, int ColumnId), string> proposedColumnNames = new();
+    private readonly HashSet<(int Target, string Column)> conflictingColumns = [];
+    private readonly HashSet<(int Target, int ColumnId)> conflictingIds = [];
 
     public void ReadSuggestions(XElement query, PlanStatement statement, PlanQuery plan, CancellationToken token)
     {
+        var start = statement.MissingIndexes.Count;
         foreach (var group in query.Elements(Ns + "MissingIndexes").Elements(Ns + "MissingIndexGroup"))
         {
             token.ThrowIfCancellationRequested();
@@ -44,8 +48,11 @@ internal sealed class IndexQueryEvidence(bool schemaObjects = false)
                 var database = (string?)missing.Attribute("Database");
                 var schema = (string?)missing.Attribute("Schema");
                 var table = (string?)missing.Attribute("Table");
-                var columns = missing.Elements(Ns + "ColumnGroup").Select(ReadGroup).ToArray();
-                var target = IndexDraftService.Target(database, schema, table);
+                var invalidId = false;
+                var columns = missing.Elements(Ns + "ColumnGroup").Select(group => ReadGroup(group, ref invalidId)).ToArray();
+                // The MissingIndex schema has no server field. Keep unexpected remote evidence unbound.
+                var remote = missing.Attributes().Any(attribute => attribute.Name.LocalName == "Server");
+                var target = remote ? null : IndexDraftService.Target(database, schema, table);
                 int? targetToken = null;
                 if (target is { } identity)
                 {
@@ -53,14 +60,23 @@ internal sealed class IndexQueryEvidence(bool schemaObjects = false)
                     targetToken = id;
                     foreach (var column in columns.SelectMany(set => set.Columns!).OfType<IndexColumn>())
                     {
-                        if (IndexDraftService.ReadIdentifier(column.Name) is not { } name || column.ColumnId is not > 0) continue;
+                        if (IndexDraftService.ReadIdentifier(column.Name) is not { } name || column.ColumnId is not int columnId || columnId <= 0) continue;
                         var key = (id, name);
-                        if (!proposedColumns.TryAdd(key, column.ColumnId) && proposedColumns[key] != column.ColumnId)
-                            proposedColumns[key] = null; // Contradictory IDs cannot be used as a link.
+                        var idKey = (id, columnId);
+                        if (!proposedColumns.TryAdd(key, columnId) && proposedColumns[key] != columnId)
+                        {
+                            conflictingColumns.Add(key);
+                            conflictingIds.Add((id, proposedColumns[key]));
+                            conflictingIds.Add(idKey);
+                        }
+                        if (!proposedColumnNames.TryAdd(idKey, name) && proposedColumnNames[idKey] != name)
+                            conflictingIds.Add(idKey);
                     }
                 }
 
                 var eligibility = IndexDraftService.Inspect(new(database, schema, table, null, columns));
+                if (remote) eligibility = eligibility with { HoldReason = "unsupported-target" };
+                else if (invalidId) eligibility = eligibility with { HoldReason = "column-identity" };
                 var details = new MissingIndexDetails(plan.PlanKey, groupKey, $"{groupKey}/i{++suggestionIndex}",
                     suggestionIndex, targetToken, columns, eligibility);
                 string[] Role(string usage) => columns.Where(set => set.Usage == usage)
@@ -71,9 +87,23 @@ internal sealed class IndexQueryEvidence(bool schemaObjects = false)
             groups.Add(new(groupKey, groupIndex, impact, validImpact ? "recorded" : rawImpact is null ? "missing" : "invalid",
                 suggestionIndex));
         }
+        if (conflictingColumns.Count == 0 && conflictingIds.Count == 0) return;
+        for (var i = start; i < statement.MissingIndexes.Count; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var suggestion = statement.MissingIndexes[i];
+            if (suggestion.Review is not { TargetToken: int target, Draft.HoldReason: null } review) continue;
+            if (review.ColumnGroups.SelectMany(group => group!.Columns!).Any(column =>
+                IndexDraftService.ReadIdentifier(column?.Name) is { } name && conflictingColumns.Contains((target, name)) ||
+                column?.ColumnId is int id && conflictingIds.Contains((target, id))))
+                statement.MissingIndexes[i] = suggestion with
+                {
+                    Review = review with { Draft = review.Draft with { HoldReason = "column-identity" } }
+                };
+        }
     }
 
-    private static IndexColumnGroup ReadGroup(XElement group)
+    private static IndexColumnGroup ReadGroup(XElement group, ref bool invalidId)
     {
         var usage = (string?)group.Attribute("Usage") switch
         {
@@ -82,10 +112,15 @@ internal sealed class IndexQueryEvidence(bool schemaObjects = false)
             "INCLUDE" => "INCLUDE",
             _ => null
         };
-        return new(usage, group.Elements(Ns + "Column").Select(column =>
-            new IndexColumn((string?)column.Attribute("Name"),
-                int.TryParse((string?)column.Attribute("ColumnId"), NumberStyles.Integer,
-                    CultureInfo.InvariantCulture, out var id) ? id : null)).ToArray());
+        var columns = new List<IndexColumn>();
+        foreach (var column in group.Elements(Ns + "Column"))
+        {
+            var value = (string?)column.Attribute("ColumnId");
+            var parsed = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id);
+            invalidId |= value is not null && !parsed;
+            columns.Add(new((string?)column.Attribute("Name"), parsed ? id : null));
+        }
+        return new(usage, columns);
     }
 
     public IndexAccessEvidence? ReadAccess(XElement op, string category)
@@ -126,7 +161,8 @@ internal sealed class IndexQueryEvidence(bool schemaObjects = false)
             else
             {
                 summary.Local++;
-                if (token is int index && proposedColumns.TryGetValue((index, name), out var proposal) && proposal is int columnId)
+                if (token is int index && proposedColumns.TryGetValue((index, name), out var columnId) &&
+                    !conflictingColumns.Contains((index, name)) && !conflictingIds.Contains((index, columnId)))
                     summary.ProposalColumnIds.Add(columnId);
             }
         }

@@ -267,7 +267,7 @@ function ObjectDetails({ item, schema, index, column }: { item: SchemaObject; sc
       {compare && (results ? <>
         <PageList title="비교" rows={results.rows} render={row =>
           <>{row.left ?? '?'} / {row.right ?? '?'} · {indexRelationLabel(row.relation)} · 공통 Key {row.commonKeys}개</>} />
-        {!!results.unreviewed && <p>미검토 쌍 최대 {results.unreviewed}개</p>}
+        <p>가능한 쌍 {results.possible}개 · 검토 {results.reviewed}개 · 비교 대상 외 {results.ineligible}개 · 비교 한도로 보류 {results.unreviewed}개</p>
         <p>사용량, 쓰기 비용과 제약조건을 확인한 뒤 활용 여부를 검토하세요.</p>
       </> : <p role={error ? 'alert' : 'status'}>{error ? '비교 요청을 완료하지 못했습니다.' : '기존 인덱스를 비교하는 중…'}</p>)}
     </details>}
@@ -278,6 +278,7 @@ export const indexRelationLabel = (value: string) => ({
   exact: '명시적 구성 일치', 'includes-covered': '기존 INCLUDE 포함', 'includes-extension': '후보 INCLUDE 확장',
   'includes-different': 'INCLUDE 차이', 'key-prefix': 'Key 접두부', 'key-order': 'Key 순서 차이',
   'shared-key': '일부 Key 공유', 'direction-or-unknown': '정렬 방향 차이 또는 미확인',
-  'filtered-or-unknown': '필터 차이 또는 미확인', inactive: '비활성 또는 가상', 'uniqueness-or-constraint': '유일성 또는 제약조건 차이',
+  'filtered-or-unknown': '필터 차이 또는 미확인', inactive: '비활성 또는 가상', 'availability-unknown': '활성·가상 상태 미확인',
+  'uniqueness-or-constraint': '유일성 또는 제약조건 차이',
   'special-index': '특수 인덱스',
 }[value] ?? value);

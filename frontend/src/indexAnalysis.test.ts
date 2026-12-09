@@ -86,13 +86,25 @@ describe('Missing Index source scope and layouts', () => {
     expect(crowded.proposals).toHaveLength(500);
     expect(crowded.compositions.size).toBe(500);
     expect(crowded.relationshipCounts.overlap).toBe(5000);
+    expect([crowded.possiblePairs, crowded.reviewedPairs, crowded.ineligiblePairs]).toEqual([124750, 5000, 0]);
     expect(crowded.unreviewedPairs).toBe(124750 - 5000);
     expect(crowded.relationships).toHaveLength(500);
     expect(crowded.eligible).toBe(500);
     const spread = analyzeIndexes([statement(rows.map((row, index) => ({ ...row, database: 'D' + index })))]);
     expect(spread.targets.size).toBe(500);
     expect(spread.relationshipTotal).toBe(0);
+    expect([spread.possiblePairs, spread.reviewedPairs, spread.ineligiblePairs]).toEqual([124750, 0, 124750]);
     expect(spread.unreviewedPairs).toBe(0);
+  });
+
+  it('keeps an explicitly unsupported remote record visible without treating it as a confirmed local target', () => {
+    const local = proposal(1, ['A']);
+    const remote = proposal(2, ['A'], [], [], {}, 'unsupported-target');
+    const result = analyzeIndexes([statement([local, remote])]);
+    expect(result.proposals[1].raw).toBe(remote);
+    expect(result.proposals[1].target).toBeNull();
+    expect(result.proposals[1].compositionKey).toBeNull();
+    expect(repeatedCompositions(result)).toBe(0);
   });
 
   it('counts source appearance and missing records without equating environments', () => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { indexScalePlan } from './index-workflow.mjs';
 import { analyze, download, endpoint, enterSql, finding, holdResponse, payload, planInput, project, projectInput, report,
   runSql, single, withPage } from './support.mjs';
 
@@ -193,6 +194,62 @@ export async function schemaIndexes(page) {
   const started = page.waitForResponse(endpoint('/api/schema/index'));
   await draft.getByRole('button', { name: '검토용 SQL 생성' }).press('Enter');
   assert.match((await (await started).json()).draft.sql, /CREATE NONCLUSTERED INDEX/);
+}
+
+export async function indexFinalAccuracy(page) {
+  const catalog = JSON.parse((await jsonFixture()).toString());
+  const owner = catalog.objects.find(object => object.schema === 'dbo' && object.name === 'T');
+  const existing = owner.indexes.find(index => index.name === 'IX_K_V');
+  existing.disabled = null;
+  assert.equal((await applyJson(page, JSON.stringify(catalog))).status(), 200);
+  await planInput(page).setInputFiles(payload('index-final.sqlplan', schemaPlan()));
+  await single(page).getByText(/index-final.sqlplan 분석이 완료/).waitFor();
+  await single(page).getByText('인덱스 설계 분석', { exact: true }).press('Enter');
+  await proposalButtons(page).first().press('Enter');
+  const draft = single(page).getByRole('region', { name: '검토용 인덱스 SQL' });
+  const generate = draft.getByRole('button', { name: '검토용 SQL 생성' });
+  const confirm = schemaPanel(page).getByRole('checkbox', { name: /현재 단일 실행계획과 스키마/ });
+  await confirm.check();
+  await draft.getByText(/IX_K_V · 활성·가상 상태 미확인/).waitFor();
+  const response = page.waitForResponse(endpoint('/api/schema/index'));
+  await generate.press('Enter');
+  assert.match((await (await response).json()).draft.sql, /CREATE NONCLUSTERED INDEX/);
+  await draft.getByRole('button', { name: /SQL 복사/ }).waitFor();
+  await confirm.uncheck();
+  await draft.getByText('이름만 일치 · 환경 미확인', { exact: true }).waitFor();
+  assert.equal(await draft.getByRole('button', { name: /SQL 복사/ }).count(), 0);
+  assert.equal(await generate.isDisabled(), true);
+
+  existing.disabled = false;
+  existing.columns = [existing.columns[0], { name: 'D', keyOrdinal: 2, descending: false, included: false }];
+  assert.equal((await applyJson(page, JSON.stringify(catalog))).status(), 200);
+  await proposalButtons(page).last().press('Enter');
+  await confirm.check();
+  await draft.getByText(/IX_K_V · .*접두부/).waitFor();
+  await draft.getByText('명시적 구성에 없는 후보 INCLUDE V', { exact: false }).waitFor();
+  const remote = page.waitForResponse(endpoint('/api/execution-plan/analyze'));
+  await planInput(page).setInputFiles(payload('index-remote.sqlplan',
+    schemaPlan().replace('<MissingIndex Database', '<MissingIndex Server="[E2E_PRIVATE_REMOTE]" Database')));
+  const remotePlan = await (await remote).json();
+  assert.equal(remotePlan.statements[0].missingIndexes[0].review.draft.holdReason, 'unsupported-target');
+  await single(page).getByText(/index-remote.sqlplan 분석이 완료/).waitFor();
+  const indexPanel = single(page).locator('.index-review');
+  if (await indexPanel.getAttribute('open') === null)
+    await single(page).getByText('인덱스 설계 분석', { exact: true }).press('Enter');
+  await indexPanel.getByRole('combobox', { name: '제안 유형' }).selectOption('held');
+  await proposalButtons(page).first().press('Enter');
+  await draft.getByText(/원격 또는 일시 개체의 범위/).first().waitFor();
+  assert.equal(await generate.isDisabled(), true);
+  assert.equal(await draft.getByRole('button', { name: /SQL 복사/ }).count(), 0);
+
+  await planInput(page).setInputFiles(payload('index-final-501.sqlplan', indexScalePlan(501, 501, 1, true)));
+  await single(page).getByText(/index-final-501.sqlplan 분석이 완료/).waitFor();
+  if (await indexPanel.getAttribute('open') === null)
+    await single(page).getByText('인덱스 설계 분석', { exact: true }).press('Enter');
+  await indexPanel.getByText(/원본 제안 501개 · XML 그룹 1개/).waitFor();
+  await indexPanel.getByRole('combobox', { name: '제안 유형' }).selectOption('all');
+  await indexPanel.getByRole('button', { name: '다음 인덱스 제안' }).press('Enter');
+  await indexPanel.getByText('21–40 / 501', { exact: true }).waitFor();
 }
 
 export async function schemaExports(stack, page) {

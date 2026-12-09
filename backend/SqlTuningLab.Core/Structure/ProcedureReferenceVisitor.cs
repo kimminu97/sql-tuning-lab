@@ -1,4 +1,5 @@
 using Microsoft.SqlServer.TransactSql.ScriptDom;
+using SqlTuningLab.Core.Schema;
 
 namespace SqlTuningLab.Core.Structure;
 
@@ -8,9 +9,9 @@ internal sealed partial class ProcedureStructureAnalyzer
     {
         private readonly HashSet<TableReference> targets = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<string, StructureObject> ctes = new(StringComparer.Ordinal);
-        private readonly HashSet<string> pendingCtes = new(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> knownCtes = new(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> ambiguousCtes = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> pendingCtes = new(SchemaLookup.IdentifierVariants);
+        private readonly HashSet<string> knownCtes = new(SchemaLookup.IdentifierVariants);
+        private readonly HashSet<string> ambiguousCtes = new(SchemaLookup.IdentifierVariants);
         private readonly HashSet<WithCtesAndXmlNamespaces> visitedCtes = new(ReferenceEqualityComparer.Instance);
         private StructureQuery? query;
         private StructureQuery? cteActor;
@@ -88,6 +89,10 @@ internal sealed partial class ProcedureStructureAnalyzer
         private StructureObject TableVariable(string name) =>
             owner.Bindings.TableParameters.TryGetValue(name, out var parameter)
                 ? parameter : owner.Object("table-variable", owner.ScopeKey, name, name);
+
+        private StructureObject VariableWriteTarget(string name, TSqlFragment location) =>
+            owner.Bindings.TableParameters.Keys.Any(parameter => SchemaLookup.IdentifierVariants.Equals(parameter, name))
+                ? Unknown("read-only-target", name, location) : TableVariable(name);
 
         public override void ExplicitVisit(NamedTableReference node)
         {
@@ -226,20 +231,20 @@ internal sealed partial class ProcedureStructureAnalyzer
             switch (target)
             {
                 case VariableTableReference variable:
-                    Add(TableVariable(variable.Variable.Name), role, variable.Variable);
+                    Add(VariableWriteTarget(variable.Variable.Name, variable.Variable), role, variable.Variable);
                     break;
                 case NamedTableReference named:
                     var name = named.SchemaObject;
                     if (from is not null && name.Identifiers.Count == 1 && name.BaseIdentifier.Value is { } single)
                     {
                         var matches = from.TableReferences.SelectMany(DirectAliases)
-                            .Where(source => source.Alias.Value.Equals(single, StringComparison.OrdinalIgnoreCase)).ToArray();
+                            .Where(source => SchemaLookup.IdentifierVariants.Equals(source.Alias.Value, single)).Take(2).ToArray();
                         if (matches.Length > 0)
                         {
                             var mapped = matches.Length == 1 && matches[0].Alias.Value == single ? matches[0] switch
                             {
                                 NamedTableReference table => NamedObject(table.SchemaObject),
-                                VariableTableReference local => TableVariable(local.Variable.Name),
+                                VariableTableReference local => VariableWriteTarget(local.Variable.Name, target),
                                 _ => null
                             } : null;
                             Add(mapped ?? Unknown("target-alias-unconfirmed", single, target), role, name, single);

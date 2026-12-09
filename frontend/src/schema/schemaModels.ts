@@ -29,13 +29,14 @@ export type SchemaDiagnostic = { findingIndex: number; evidence: SchemaBinding[]
   note?: string | null; conversionTarget?: string | null; literalType?: string | null; contextAssessment?: SchemaAssessment | null };
 export type SqlSchemaEvidence = { diagnostics: SchemaDiagnostic[]; candidates: SchemaAssessment[]; bindingCounts: Record<string, number>; typedReferences: number };
 export type SchemaRelation = { name?: string | null; relation: string; commonKeys: number; unique?: boolean | null;
-  filtered?: boolean | null; disabled?: boolean | null; hypothetical?: boolean | null; kind: string };
+  filtered?: boolean | null; disabled?: boolean | null; hypothetical?: boolean | null; kind: string; missingIncludes?: string[] | null };
 export type SchemaIndexAssessment = { state: string; holdReason: string | null; keyBytes: number | null;
   fixedBytes: number | null; keyCount: number | null; keyByteLimit: number | null; keyCountLimit: number | null;
   keyStatus: string; indexesComplete: boolean | null; relations: SchemaRelation[]; implicitLocatorKeys: string[]; unreviewed: number;
   draft?: { sql: string | null; holdReason: string | null; keyLimit: number; duplicateColumns: number } | null };
 export type PlanObjectIdentity = { database: string; schema: string; table: string; index: string | null };
-export type ExistingPairs = { rows: { left: string | null; right: string | null; relation: string; commonKeys: number }[]; unreviewed: number };
+export type ExistingPairs = { rows: { left: string | null; right: string | null; relation: string; commonKeys: number }[];
+  unreviewed: number; possible: number; reviewed: number; ineligible: number };
 export const requiresBlock = (value?: SchemaAssessment) => value?.requirements.some(result =>
   result.state === 'not-satisfied' || result.state === 'conflicting-evidence') ?? false;
 export const assessmentKey = (pattern: string, offset?: number, length?: number) => pattern + '/' + offset + '/' + length;
