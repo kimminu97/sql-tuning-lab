@@ -4,6 +4,7 @@ import { DraftControls } from '../components/IndexReviewPanel';
 import { RewriteCandidate } from '../components/RewriteDetails';
 import { DiagnosticEvidence } from '../schema/SchemaEvidence';
 import type { GenerateRewrite } from '../rewriteCandidates';
+import { patternLabels } from '../rewriteCandidates';
 import { useSchema } from '../schema/schemaContext';
 import type { SchemaIndexAssessment } from '../schema/schemaModels';
 import type { SqlRange } from '../types/analysis';
@@ -86,6 +87,13 @@ function IntegratedView({ model, progress, setProgress, controls, history }: {
   }, [filters, model, progress]);
   const shownPage = Math.max(0, Math.min(page, Math.ceil(filtered.length / pageSize) - 1));
   const current = selected ? model.byKey.get(selected) : undefined;
+  const relationsByTarget = new Map<string, ReviewItem['related']>();
+  for (const relation of current?.related ?? []) {
+    if (!model.byKey.has(relation.target)) continue;
+    const related = relationsByTarget.get(relation.target);
+    if (related) related.push(relation);
+    else relationsByTarget.set(relation.target, [relation]);
+  }
   const update = (key: keyof typeof blank, value: string) => {
     setFilters(old => ({ ...old, [key]: value })); setPage(0); setSelected(undefined);
   };
@@ -103,6 +111,7 @@ function IntegratedView({ model, progress, setProgress, controls, history }: {
     <p aria-label="종합 분석 전체 집계">SQL 진단 {counts.sql}건 · PLAN 진단 {counts.plan}건 · 고유 근거 {counts.evidence}건 · 검토 {counts.items}건 · 행동 {counts.actions}건</p>
     <p>개선 SQL {counts.rewrites}건 · Missing Index {counts.proposals}건 · 생성 가능 {summary.availability.conditional + summary.availability.supported}건
       · 생성 차단 {summary.availability.blocked}건 · 선행 확인 {summary.availability.pending}건 · 중복 참조 {counts.repeated}건</p>
+    {model.editPairs.candidates > 0 && <p>변경 범위 비교 · 확인한 겹침 {model.editPairs.overlaps}쌍 · 검사 한도 보류 {model.editPairs.skipped}쌍</p>}
     <ul className="report-inventory" aria-label="종합 분석 자료 현황">
       {(Object.keys(status) as (keyof typeof status)[]).map(key => <li key={key}>{coverageLabels[key]} · {coverageStates[status[key]]}</li>)}
     </ul>
@@ -155,10 +164,15 @@ function IntegratedView({ model, progress, setProgress, controls, history }: {
           ? 'Monaco 원문으로 이동' : fact.navigation.kind === 'plan' ? '해당 계획 범위로 이동' :
             fact.navigation.kind === 'schema' ? '스키마 객체 확인' : '관련 분석으로 이동'}</button>}
       </li>)}</ul>
-      {!!current.related.length && <>
+      {relationsByTarget.size > 0 && <>
         <h4>관련 검토와 개선안</h4>
-        <ul>{current.related.map((row, index) => <li key={index}>{relationLabels[row.type]}{row.count && ' · 관련 ' + row.count + '건'}
-          {row.target !== current.key ? <button type="button" onClick={() => follow(row.target)}>관련 검토 열기</button> :
+        <ul>{[...relationsByTarget].map(([target, relations]) => <li key={target}>
+          <ul>{relations.map((row, index) => <li key={index}>
+            {relationLabels[row.type]}{row.count && ' · 관련 ' + row.count + '건'}
+            {row.edits && ' · ' + row.edits.map(edit => patternLabels[edit.pattern] + ' (' +
+              edit.range?.startLine + '행 ' + edit.range?.startColumn + '열)').join(' ↔ ')}
+          </li>)}</ul>
+          {target !== current.key ? <button type="button" onClick={() => follow(target)}>관련 검토 열기</button> :
             <span> · 이 항목의 행동을 각각 검토하세요.</span>}</li>)}</ul>
       </>}
       <h4>개선 행동과 검증 계획</h4>

@@ -12,7 +12,7 @@ interface Session {
   upload: PlanUpload;
   check: 'checking' | 'ready' | 'failed';
   automatic: Map<string, AutomaticLink>;
-  manual: Map<string, string>;
+  manual: Map<string, { statement: string }>;
   reviewed: Map<string, ReviewedOperator>;
 }
 
@@ -47,7 +47,7 @@ export function useSqlPlanLinks(sql: string, analysis: AnalysisResult | null, up
 
   const linkFor = useCallback((key: string, state = current): StatementLink => {
     const manual = state?.manual.get(key);
-    if (manual) return { sqlStatementKey: key, planStatementKey: manual, status: 'manual', reason: 'manual' };
+    if (manual) return { sqlStatementKey: key, planStatementKey: manual.statement, status: 'manual', reason: 'manual' };
     return state?.automatic.get(key) ?? {
       sqlStatementKey: key, planStatementKey: null,
       status: state?.check === 'failed' ? 'uncertain' : 'unlinked',
@@ -61,11 +61,19 @@ export function useSqlPlanLinks(sql: string, analysis: AnalysisResult | null, up
       if (!previous.analysis.statements?.some(statement => statement.statementKey === key) ||
         (planKey && !previous.upload.result.statements.some(statement => statement.statementKey === planKey))) return previous;
       const manual = new Map(previous.manual);
-      if (planKey) manual.set(key, planKey);
-      else manual.delete(key);
+      let automatic = previous.automatic;
+      if (planKey) {
+        if (manual.get(key)?.statement === planKey) return previous;
+        manual.set(key, { statement: planKey });
+      } else {
+        if (!manual.delete(key)) return previous;
+        const fallback = automatic.get(key);
+        // An automatic link becoming active again starts a fresh review scope.
+        if (fallback?.status === 'automatic') automatic = new Map(automatic).set(key, { ...fallback });
+      }
       const reviewed = new Map(previous.reviewed);
       reviewed.delete(key);
-      return { ...previous, manual, reviewed };
+      return { ...previous, automatic, manual, reviewed };
     });
   }
 

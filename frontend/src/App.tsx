@@ -20,7 +20,7 @@ import { evaluateSchema, readSchemaPlanObjects, summarizeSchemaIndexes } from '.
 import { summarizeSchema, type IndexSummary } from './schema/schemaSummary';
 import { assessmentKey, type PlanObjectIdentity, type SchemaUse, type SqlSchemaEvidence } from './schema/schemaModels';
 
-import type { IntegratedInput, Navigation } from './integrated/integratedAnalysis';
+import type { IntegratedInput, Navigation, IntegratedLink } from './integrated/integratedAnalysis';
 
 const initialSql = 'SELECT *\nFROM dbo.Orders;';
 type PlanDestination = 'plan' | 'bottleneck' | 'index';
@@ -130,11 +130,13 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     return connected;
   }, [session]);
   const integratedLinks = useMemo(() => {
-    const result = new Map<string, { statement: string; kind: SqlPlanLinkKind }>();
+    const result = new Map<string, IntegratedLink>();
     if (session) {
       for (const [key, match] of session.automatic)
-        if (match.status === 'automatic' && match.planStatementKey) result.set(key, { statement: match.planStatementKey, kind: 'automatic' });
-      for (const [key, statement] of session.manual) result.set(key, { statement, kind: 'manual' });
+        if (match.status === 'automatic' && match.planStatementKey)
+          result.set(key, { statement: match.planStatementKey, kind: 'automatic', identity: match });
+      for (const [key, manual] of session.manual)
+        result.set(key, { statement: manual.statement, kind: 'manual', identity: manual });
     }
     return result;
   }, [session?.automatic, session?.manual]);
@@ -258,11 +260,12 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   }, [analysis, schema, selectFinding, upload]);
   const integratedInput = useMemo(() => ({
     links: integratedLinks, assessments: schemaContext.candidates, schemaDiagnostics: schemaContext.diagnostics,
-    validations, schema: !!schema, schemaScope: schema, schemaPending: schemaContext.pending, environment: schema?.planConfirmed,
-    sqlStatus: state.kind === 'loading' ? 'waiting' : state.kind === 'error' || state.kind === 'result' && !analysis ? 'partial' :
+    validations, schema: !!schema, schemaScope: schema, schemaPending: schemaContext.pending, schemaError: !!currentSchemaResult?.error,
+    environment: schema?.planConfirmed,
+    sqlStatus: state.kind === 'loading' ? 'waiting' : state.kind === 'error' || state.kind === 'result' && !analysis ? 'error' :
       state.kind === 'idle' && sql !== startingSql ? 'invalidated' : undefined,
   }) satisfies Omit<IntegratedInput, 'analysis' | 'plan' | 'comparison' | 'correlation'>,
-  [analysis, integratedLinks, schema, schemaContext, sql, startingSql, state.kind, validations]);
+  [analysis, currentSchemaResult?.error, integratedLinks, schema, schemaContext, sql, startingSql, state.kind, validations]);
   const integratedControls = useMemo(() => ({ generate: requestRewrite, locate: selectFinding, navigate: navigateIntegrated }),
     [navigateIntegrated, requestRewrite, selectFinding]);
 

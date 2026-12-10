@@ -15,7 +15,7 @@ export const coverageLabels = { sql: 'SQL', plan: '단일 실행계획', schema:
   links: '문장 연결', comparison: '전후 Showplan', ssms: 'SSMS 실측' } as const;
 export const coverageStates = {
   ready: '분석 완료', missing: '미입력', partial: '일부 분석', waiting: '분석 대기', invalidated: '변경으로 무효화',
-  conflict: '확인된 근거 충돌', unlinked: '연결 미확인', confirmed: '확인된 범위', previous: '이전 스냅샷',
+  error: '분석 오류', conflict: '확인된 근거 충돌', unlinked: '연결 미확인', confirmed: '확인된 범위', previous: '이전 스냅샷',
 } as const;
 export type Coverage = Record<keyof typeof coverageLabels, keyof typeof coverageStates>;
 export const integratedCountGroups = {
@@ -34,25 +34,45 @@ export type ProgressMap = ReadonlyMap<string, ProgressRecord>;
 export function progressBasis(model: IntegratedAnalysis, item: ReviewItem): readonly unknown[] {
   const { analysis, plan, links, schemaScope, correlation, comparison } = model.input;
   if (item.kind === 'measurement') return [analysis, plan, correlation, comparison?.scope];
-  if (item.key.startsWith('sql/')) return [analysis, schemaScope, item.statement ? links?.get(item.statement)?.statement : undefined,
-    item.statement ? links?.get(item.statement)?.kind : undefined, item.related.some(row => row.type !== 'overlap') ? plan : null];
+  if (item.key.startsWith('sql/')) {
+    const usesSchema = item.actions.some(action => action.type === 'rewrite') || item.evidence.some(fact => fact.source === 'schema');
+    const link = item.statement && item.related.some(row => row.type !== 'overlap') ? links?.get(item.statement) : undefined;
+    return [analysis, usesSchema ? schemaScope : undefined, link?.identity ?? link, link ? plan : undefined];
+  }
   if (item.kind === 'procedure') return [analysis];
   return [plan, item.kind === 'index' ? schemaScope : undefined];
 }
 export function progressFor(model: IntegratedAnalysis, item: ReviewItem, progress: ProgressMap): Progress {
   const row = progress.get(item.key);
+  if (!row) return 'unreviewed';
   const basis = progressBasis(model, item);
-  return row && row.basis.length === basis.length && row.basis.every((value, i) => value === basis[i]) ? row.status : 'unreviewed';
+  return row.basis.length === basis.length && row.basis.every((value, i) => value === basis[i]) ? row.status : 'unreviewed';
+}
+export function retainProgress(model: IntegratedAnalysis, progress: ProgressMap): ProgressMap {
+  let retained: Map<string, ProgressRecord> | undefined;
+  for (const [key] of progress) {
+    const item = model.byKey.get(key);
+    if (item && progressFor(model, item, progress) !== 'unreviewed') continue;
+    retained ??= new Map(progress);
+    retained.delete(key);
+  }
+  return retained ?? progress;
 }
 export function coverage(input: IntegratedInput): Coverage {
+  const sqlStatements = input.analysis?.statements ?? [];
+  const planKeys = new Set(input.links?.size ? input.plan?.statements.map(row => row.statementKey) : []);
+  const linked = input.links?.size ? sqlStatements.filter(row => {
+    const link = input.links?.get(row.statementKey);
+    return link && planKeys.has(link.statement);
+  }).length : 0;
   return {
-    sql: input.analysis ? 'ready' : input.sqlStatus ?? 'missing',
+    sql: input.analysis?.parseSucceeded ? 'ready' : input.sqlStatus ?? (input.analysis ? 'error' : 'missing'),
     plan: input.plan ? input.plan.planInformation.runtimeStatus === 'present' ? 'ready' : 'partial' : 'missing',
     schema: !input.schema ? 'missing' : input.schemaScope?.snapshot.objects.some(row => row.state === 'conflict') ||
       [...(input.assessments?.values() ?? [])].some(row => row.requirements.some(requirement => requirement.state === 'conflicting-evidence')) ?
-      'conflict' : input.schemaPending || !input.environment && !!input.plan ? 'partial' : 'ready',
-    links: !input.analysis || !input.plan ? 'missing' : input.links?.size ?
-      input.links.size === input.analysis.statements?.length ? 'confirmed' : 'partial' : 'unlinked',
+      'conflict' : input.schemaError ? 'error' : input.schemaPending || !input.environment && !!input.plan ? 'partial' : 'ready',
+    links: !input.analysis || !input.plan ? 'missing' : linked ?
+      linked === sqlStatements.length ? 'confirmed' : 'partial' : 'unlinked',
     comparison: input.comparison?.snapshot.mode === 'pending' || !input.comparison && input.correlation &&
       (input.correlation.plans.before || input.correlation.plans.after) ? 'partial' : input.comparison ? 'ready' : 'missing',
     ssms: input.correlation?.evidence ? Object.values(input.correlation.status).includes('stale') ? 'invalidated' :
@@ -106,7 +126,7 @@ export function integratedSummaryBlocks(summary: IntegratedSummary, historical =
       ['원본 SQL 진단', counts.sql], ['원본 PLAN 진단', counts.plan], ['고유 근거', counts.evidence],
       ['근거 참조', counts.references], ['순위가 있는 런타임 근거', counts.derived], ['중복 참조', counts.repeated],
       ['검토 항목', counts.items], ['개선 행동', counts.actions], ['SQL 후보', counts.rewrites], ['Missing Index 제안', counts.proposals],
-      ['관계 표시 한도 초과', counts.relationshipsHeld], ['전후 수치 비교 가능 지표', counts.comparableMetrics],
+      [historical ? '이전 관계 한도 기록' : '관계 검사 한도 보류', counts.relationshipsHeld], ['전후 수치 비교 가능 지표', counts.comparableMetrics],
     ].map(([name, count]) => [String(name), String(count)])),
     tableBlock('검토 그룹별 전체 건수', ['검토 그룹', '건수'], countRows(priorities, summary.priorities)),
     tableBlock('개선 행동 상태', ['상태', '건수'], countRows(availabilityLabels, availability)),
@@ -129,6 +149,10 @@ export function integratedReportBlocks(model: IntegratedAnalysis, summary: Integ
     tableBlock('분석 자료 현황', ['출처', '상태'], (Object.keys(coverageLabels) as (keyof Coverage)[])
       .map(key => [coverageLabels[key], coverageStates[overview[key]]])),
     ...integratedSummaryBlocks(summary),
+    ...(model.editPairs.edits ? [tableBlock('개선 SQL 변경 범위 비교', ['판정 단위', '건수'],
+      [['편집 범위', model.editPairs.edits], ['가능한 편집 쌍', model.editPairs.total], ['검사 대상 외', model.editPairs.ineligible],
+        ['검사 대상', model.editPairs.candidates], ['검사한 쌍', model.editPairs.inspected], ['확인한 겹침', model.editPairs.overlaps],
+        ['확인 후 표시 생략', model.editPairs.hidden]].map(([label, value]) => [String(label), String(value)]))] : []),
     tableBlock('주요 검토 항목 · ' + first.length + ' / ' + model.items.length, ['검토', '그룹', '규칙', '개선 행동'], first.map(item =>
       [kinds[item.kind], priorities[item.priority], [...new Set(item.evidence.flatMap(row => row.rule && allowed.has(row.rule) ? ['규칙 ' + row.rule] : []))].join(', '),
         [...new Set(item.actions.map(action => availabilityLabels[action.availability]))].join(' · ')])),

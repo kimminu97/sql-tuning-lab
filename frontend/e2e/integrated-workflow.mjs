@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { applyDdl, schemaPanel, schemaPlan } from './schema-workflow.mjs';
 import { confirmScope, selectRun, showIntegration } from './correlation-workflow.mjs';
-import { analyze, download, endpoint, fixture, holdResponse, payload, planInput, project, projectInput,
+import { analyze, download, endpoint, enterSql, fixture, holdResponse, payload, planInput, project, projectInput,
   report, runSql, single, uploadPair, withPage } from './support.mjs';
 
 const panel = page => page.locator('.integrated-panel');
@@ -185,6 +185,116 @@ export async function integratedScope(page) {
   assert.equal(await detail(page).getByLabel('사용자 검토 진행 상태').inputValue(), 'unreviewed');
   await panel(page).getByLabel('검토 유형').selectOption('index');
   assert.equal(await rows(page).getByRole('button').count(), 2);
+}
+
+export async function integratedRelinkFinal(page) {
+  await runSql(page, 'SELECT Id FROM dbo.T WHERE YEAR(D)=2026;\nSELECT * FROM dbo.Other;');
+  await uploadText(page, schemaPlan());
+  await selectManual(page);
+  await openTuning(page);
+  await openRow(page, /SQL001/);
+  await detail(page).getByLabel('사용자 검토 진행 상태').selectOption('reviewed');
+  await openRow(page, /SQL002/);
+  await detail(page).getByText(/변경 후 계획 재분석 권장/).waitFor();
+  await detail(page).getByLabel('사용자 검토 진행 상태').selectOption('reviewing');
+  await page.getByRole('button', { name: '수동 연결 해제' }).press('Enter');
+  await panel(page).getByText('문장 연결 · 연결 미확인', { exact: true }).waitFor();
+  await selectManual(page);
+  await detail(page).getByText(/변경 후 계획 재분석 권장/).waitFor();
+  assert.equal(await detail(page).getByLabel('사용자 검토 진행 상태').inputValue(), 'unreviewed');
+  assert.equal(await rows(page).getByRole('button', { name: /SQL001.*개선안 검토 완료/ }).count(), 1);
+}
+
+export async function integratedAutomaticLinkFinal(page) {
+  const sql = 'SELECT Id FROM dbo.T WHERE YEAR(D)=2026;';
+  await runSql(page, sql);
+  await uploadText(page, schemaPlan().replace('StatementText="SELECT Id FROM dbo.T;"', 'StatementText="' + sql + '"'));
+  await openTuning(page);
+  await panel(page).getByText('문장 연결 · 확인된 범위', { exact: true }).waitFor();
+  await openRow(page, /SQL002/);
+  await detail(page).getByText(/변경 후 계획 재분석 권장/).waitFor();
+  await detail(page).getByLabel('사용자 검토 진행 상태').selectOption('reviewing');
+  await panel(page).locator(':scope > summary').press('Enter');
+  await panel(page).locator('.integrated-body').waitFor({ state: 'detached' });
+  await selectManual(page);
+  await page.getByRole('button', { name: '수동 연결 해제' }).press('Enter');
+  await openTuning(page);
+  await panel(page).getByText('문장 연결 · 확인된 범위', { exact: true }).waitFor();
+  await openRow(page, /SQL002/);
+  assert.equal(await detail(page).getByLabel('사용자 검토 진행 상태').inputValue(), 'unreviewed');
+}
+
+export async function integratedRelationNavigationFinal(page) {
+  const sql = 'SELECT T.Id FROM dbo.Sample AS T WHERE (T.Id = @p OR @p IS NULL) AND (YEAR(T.Stamp) = 2026 AND MONTH(T.Stamp) = 12);';
+  await runSql(page, sql);
+  await openTuning(page);
+  await openRow(page, /SQL011/);
+  assert.equal(await detail(page).getByText(/SQL 변경 범위 중복/).count(), 2);
+  const navigation = detail(page).getByRole('button', { name: /관련 검토 열기/ });
+  assert.equal(await navigation.count(), 1);
+  await navigation.press('Enter');
+  await detail(page).getByText(/SQL002/).first().waitFor();
+  await detail(page).getByRole('button', { name: 'Monaco 원문으로 이동' }).press('Enter');
+  await page.keyboard.press('Control+c');
+  await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes('YEAR(T.Stamp)'));
+}
+
+export async function integratedOverlapLimitFinal(page) {
+  let injected = false;
+  await page.route('**/api/analyze', async route => {
+    const response = await route.fetch();
+    const model = await response.json();
+    const option = model.rewrites.find(row => row.state === 'eligible');
+    assert.ok(option);
+    // Inject model-only edits. This case does not claim ScriptDom generated 36 overlapping drafts.
+    model.rewrites = Array.from({ length: 36 }, () => ({ ...option, overlapsAnother: true }));
+    injected = true;
+    await route.fulfill({ response, json: model });
+  });
+  await runSql(page, 'SELECT Id FROM dbo.T WHERE YEAR(D)=2026;');
+  assert.equal(injected, true);
+  await openTuning(page);
+  await report(page).getByRole('button', { name: '보고서 미리보기', exact: true }).press('Enter');
+  const preview = report(page).getByRole('region', { name: '보고서 미리보기', exact: true });
+  const omitted = preview.getByRole('row', { name: /관계.*한도.*(?:초과|보류)/ }).first();
+  assert.match(await omitted.textContent(), /6$/);
+  await preview.getByRole('checkbox').check();
+  for (const [format, extension, expected] of [
+    ['Markdown', 'md', /관계 검사 한도 보류 \| 6 \|/],
+    ['HTML', 'html', /관계 검사 한도 보류<\/th><td>6<\/td>/],
+  ]) {
+    const file = await download(page, preview.getByRole('button', { name: format + ' 다운로드' }), 'sql-tuning-report.' + extension);
+    assert.match(file.bytes.toString(), expected);
+    assert.doesNotMatch(file.bytes.toString(), /YEAR\(D\)|sourceStart|actionKey/i);
+  }
+  const local = project(page);
+  await local.getByRole('button', { name: '프로젝트 저장', exact: true }).click();
+  await local.getByRole('checkbox', { name: /저장할 작성 정보/ }).check();
+  const data = await download(page, local.getByRole('button', { name: '프로젝트 JSON 다운로드' }), /\.sqltuning\.json$/);
+  assert.equal(JSON.parse(data.bytes).content.snapshot.integrated.counts.relationshipsHeld, 6);
+  assert.doesNotMatch(data.bytes.toString(), /YEAR\(D\)|sourceStart|actionKey/i);
+}
+
+export async function integratedSqlFailureFinal(page) {
+  await uploadText(page, schemaPlan());
+  await openTuning(page);
+  await panel(page).getByText('SQL · 미입력', { exact: true }).waitFor();
+  const old = await holdResponse(page, '/api/analyze');
+  try {
+    await enterSql(page, 'SELECT * FROM dbo.INTEGRATED_PRIVATE_OLD;');
+    await analyze(page);
+    assert.equal(await old.ready, 200);
+    await panel(page).getByText('SQL · 분석 대기', { exact: true }).waitFor();
+    await runSql(page, 'SELECT FROM;');
+    await panel(page).getByText('SQL · 분석 오류', { exact: true }).waitFor();
+    await panel(page).getByText(/Missing Index 2건/).waitFor();
+    await old.finish();
+    assert.equal(await rows(page).getByRole('button', { name: /SQL001/ }).count(), 0);
+    await runSql(page, 'SELECT Id FROM dbo.T WHERE YEAR(D)=2026;');
+    await panel(page).getByText('SQL · 분석 완료', { exact: true }).waitFor();
+    assert.equal(await rows(page).getByRole('button', { name: /SQL002/ }).count(), 1);
+    await panel(page).getByText(/Missing Index 2건/).waitFor();
+  } finally { old.release(); }
 }
 
 export async function integratedMeasurements(page) {

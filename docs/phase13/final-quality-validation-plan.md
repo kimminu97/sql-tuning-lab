@@ -88,7 +88,7 @@ npm run test -- src/integrated/integratedAnalysis.test.ts src/rewriteCandidates.
 | 13-B-4 PLAN001~006·병목 | 완료. 공개 7개·합성 계획과 독립 반례를 보강했다. Worker 중복 합산, PLAN003 경계, 조회 완료 근거, 경고 범위와 전후·SSMS 연결 오류를 수정했다. [실행계획 최종 검증](execution-plan-final-validation.md) |
 | 13-B-5 스키마·바인딩 | 완료. 신규 독립 114개와 기존 회귀로 식별·컬럼 범위·NULL·전제조건을 대조했다. 동일 신규 표본 기준 실패 30건을 수정본에서 0건으로 줄였다. [스키마 최종 검증](schema-analysis-final-validation.md) |
 | 13-B-6 인덱스·프로시저 | 신규 독립 87개에서 기준 빌드의 26개 실패를 수정했다. XSD·XPath, Index Key·INCLUDE·ColumnId, DML 대상·수명·방향과 그래프 제한을 대조했다. [인덱스·프로시저 최종 검증](index-and-procedure-final-validation.md) |
-| 13-B-7 종합 분석 | 근거 중복, 범위 연결과 해제·재연결, 순위, 충돌 관계, 보류·보고서 집계를 검증한다. |
+| 13-B-7 종합 분석 | 백로그 B1-01~03을 수정하고 기존 Golden 13개에 독립 Vitest 13개와 Chrome 5개를 보강했다. 근거 소유, 정밀도, 전제조건, 상태와 내보내기 집계를 대조했다. [종합 분석 최종 검증](integrated-analysis-final-validation.md) |
 | 13-B-8 백엔드·전송 | 스키마 단계별 크기·시간, SQL·XML 파싱과 응답 직렬화를 분리해 기준선과 비교한다. |
 | 13-B-9 프런트엔드 렌더링 | 동일 입력·뷰포트에서 대량 목록·그래프·Monaco·보고서의 시간과 DOM, 실제 표시량을 대조한다. |
 | 13-B-10 메모리·반복 사용 | 반복 편집·파일 교체·복원·다운로드 동안 모델, 이벤트 리스너, 분리 DOM, Blob URL과 한계 도달을 확인한다. |

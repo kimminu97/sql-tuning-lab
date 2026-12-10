@@ -57,15 +57,17 @@ export type Action = {
 };
 export type ReviewItem = {
   key: string; kind: ReviewKind; priority: Priority; statement?: string; plan?: string; ordinal: number;
-  evidence: Evidence[]; actions: Action[]; related: { type: Relation; target: string; count?: number }[];
+  evidence: Evidence[]; actions: Action[]; related: { type: Relation; target: string; count?: number;
+    edits?: readonly [RewriteOption, RewriteOption] }[];
 };
+export type IntegratedLink = { statement: string; kind: SqlPlanLinkKind; identity?: object };
 export type IntegratedInput = {
   analysis: AnalysisResult | null; plan: PlanResult | null;
-  links?: ReadonlyMap<string, { statement: string; kind: SqlPlanLinkKind }>;
+  links?: ReadonlyMap<string, IntegratedLink>;
   assessments?: ReadonlyMap<string, SchemaAssessment>; schemaDiagnostics?: ReadonlyMap<number, SchemaDiagnostic>;
   validations?: ReadonlyMap<string, RewritePreview['validation']>;
   schema?: boolean; schemaScope?: SchemaUse | null; indexAssessments?: ReadonlyMap<string, SchemaIndexAssessment>;
-  schemaPending?: boolean; environment?: boolean; sqlStatus?: 'waiting' | 'invalidated' | 'partial';
+  schemaPending?: boolean; schemaError?: boolean; environment?: boolean; sqlStatus?: 'waiting' | 'invalidated' | 'partial' | 'error';
   comparison?: ComparisonReport | null; correlation?: Correlation; historical?: boolean;
 };
 export const verifyResult = [
@@ -86,6 +88,35 @@ const safeNumber = (value: string | number | undefined) =>
 
 export function hasExplicitWarning(row: PlanDiagnostic) {
   return row.evidenceType === 'xml-warning' || !!row.memoryGrant?.warningKind || !!row.statistics?.warningKind;
+}
+
+type RewriteEdit = { item: ReviewItem; option: RewriteOption; start: number; end: number };
+export const editComparisonLimit = 32;
+
+function editRelationships(edits: RewriteEdit[]) {
+  edits.sort((a, b) => a.start - b.start);
+  const ending = [...edits].sort((a, b) => a.end - b.end);
+  let expired = 0;
+  let candidates = 0;
+  let inspected = 0;
+  const active = new Set<RewriteEdit>();
+  for (const current of edits) {
+    while (expired < ending.length && ending[expired].end <= current.start) active.delete(ending[expired++]);
+    candidates += active.size;
+    let checked = 0;
+    for (const previous of active) {
+      if (checked === editComparisonLimit) break;
+      current.item.related.push({ type: 'overlap', target: previous.item.key, edits: [current.option, previous.option] });
+      if (current.item !== previous.item)
+        previous.item.related.push({ type: 'overlap', target: current.item.key, edits: [previous.option, current.option] });
+      checked++;
+    }
+    inspected += checked;
+    active.add(current);
+  }
+  const total = edits.length * (edits.length - 1) / 2;
+  return { edits: edits.length, total, candidates, ineligible: total - candidates, inspected,
+    overlaps: inspected, skipped: candidates - inspected, hidden: 0 };
 }
 
 export function integrateTuning(input: IntegratedInput, profile?: (phase: string, milliseconds: number) => void) {
@@ -114,7 +145,7 @@ export function integrateTuning(input: IntegratedInput, profile?: (phase: string
     references += previous ? 1 : fact.views.length;
     const known = previous ?? fact;
     if (!previous) evidence.set(fact.key, fact);
-    item.evidence.push(known);
+    if (!previous || !item.evidence.includes(known)) item.evidence.push(known);
   }
   function act(item: ReviewItem, action: Omit<Action, 'key'>) {
     const row = { ...action, key: item.key + '/action/' + item.actions.length };
@@ -144,8 +175,10 @@ export function integrateTuning(input: IntegratedInput, profile?: (phase: string
     const statement = proposal.statement.statementKey;
     const query = proposal.plan?.planKey;
     const assessment = input.indexAssessments?.get(proposal.key);
-    const held = proposal.hold || assessment?.holdReason || assessment?.state === 'conflict';
-    const item = add(key, 'index', held ? 'prerequisite' : 'structure', statement, query);
+    const waitingEnvironment = assessment?.holdReason === 'schema-environment';
+    const blocked = !!proposal.hold || assessment?.state === 'conflict' || !!assessment?.holdReason && !waitingEnvironment;
+    const pending = waitingEnvironment || !!input.schema && assessment?.state !== 'bound';
+    const item = add(key, 'index', blocked || pending ? 'prerequisite' : 'structure', statement, query);
     indexItems.set(proposal.key, item);
     if (statement) {
       const inStatement = indexesByScope.get(statement) ?? [];
@@ -162,7 +195,7 @@ export function integrateTuning(input: IntegratedInput, profile?: (phase: string
       statement, plan: query, description: assessment.state === 'bound' ? '확인된 환경의 인덱스 구성' :
         assessment.state === 'conflict' ? '환경 또는 정의 충돌' : '대상 환경 또는 객체 미확인',
       limitation: assessment.holdReason ?? undefined });
-    act(item, { type: 'index-draft', availability: held ? 'blocked' : input.schema && assessment?.state !== 'bound' ? 'pending' : 'conditional',
+    act(item, { type: 'index-draft', availability: blocked ? 'blocked' : pending ? 'pending' : 'conditional',
       steps: indexGuide, limit: '대상 환경과 컬럼 구성을 기존 생성 경로에서 재검증합니다.', proposal, reasons: proposal.hold ? [proposal.hold] : undefined });
     item.related.push({ type: 'alternative', target: item.key });
   }
@@ -183,7 +216,9 @@ export function integrateTuning(input: IntegratedInput, profile?: (phase: string
       family.push(item);
     }
     const statementOrdinal = statement.id;
-    const normalized = new Map<string, ReviewItem>();
+    const normalized = new Set<string>();
+    const diagnosticKey = (row: PlanDiagnostic) =>
+      JSON.stringify([statementOrdinal, row.statementKey, row.planKey, row.operatorKey, row.diagnosticId]);
     for (const review of bottleneckScopes(statement)) {
       const query = review.plan;
       const ranks = new Map<string, Pick<Evidence, 'metric' | 'unit' | 'value' | 'rank'>[]>();
@@ -210,11 +245,12 @@ export function integrateTuning(input: IntegratedInput, profile?: (phase: string
           const item = add(base + '/' + kind, kind, priority, statementKey, query?.planKey);
           register(item);
           for (const row of diagnoses) {
-            const fact = { key: 'diagnostic/' + statementOrdinal + '/' + row.diagnosticId, source: 'plan' as const, scope,
+            const key = diagnosticKey(row);
+            const fact = { key: 'diagnostic/' + key, source: 'plan' as const, scope,
               views: ['계획 진단', '병목 후보'], statement: statementKey, plan: query?.planKey, operator: op?.operatorKey,
               rule: row.ruleId, description: row.description, navigation, origin: row, limitation: row.limitations[0] };
             refer(item, fact);
-            normalized.set(row.diagnosticId, item);
+            normalized.add(key);
           }
           if (op) {
             const ranked = ranks.get(candidate.key) ?? [];
@@ -233,11 +269,19 @@ export function integrateTuning(input: IntegratedInput, profile?: (phase: string
                 navigation, description: op.category, limitation: metric.rank === undefined ? candidateHoldText(candidate, metric.metric) ?? '이 지표의 검토 순위 범위 밖' : undefined };
               refer(item, fact);
             }
-            for (const [name, value] of [['반환 행', op.actualRows], ['읽은 행', op.actualRowsRead]] as const) {
+            for (const [name, value, unit] of [['반환 행', op.actualRows, '행'], ['읽은 행', op.actualRowsRead, '행'],
+              ['스캔 종료 횟수', op.actualEndOfScans, '회']] as const) {
               const recorded = safeNumber(value ?? undefined);
               if (recorded !== undefined) refer(item, { key: base + '/' + name, source: 'runtime', views: ['Showplan 작업자 집계'],
                 scope, statement: statementKey, plan: query?.planKey, operator: op.operatorKey, description: name,
-                value: recorded, unit: '행', navigation });
+                value: recorded, unit, navigation });
+            }
+            for (const [workerIndex, worker] of (op.workerCounters ?? []).entries()) {
+              const value = safeNumber(worker.actualScans ?? undefined);
+              if (value !== undefined) refer(item, { key: base + '/scans/' + workerIndex, source: 'runtime',
+                views: ['Showplan 작업자 원본'], scope, statement: statementKey, plan: query?.planKey,
+                operator: op.operatorKey, description: '작업자 스캔 횟수 · 기록 ' + (workerIndex + 1),
+                value, unit: '회', navigation, limitation: '작업자별 원본 값입니다. 실행 또는 종료 횟수와 별도로 기록합니다.' });
             }
             if (accessRow?.evidence?.output && preferred === kind) refer(item, {
               key: base + '/output', source: 'index', views: ['인덱스 접근'], scope, statement: statementKey,
@@ -259,23 +303,29 @@ export function integrateTuning(input: IntegratedInput, profile?: (phase: string
     }
     for (const row of statement.diagnostics ?? []) {
       planFindings++;
-      if (normalized.has(row.diagnosticId)) continue;
+      const key = diagnosticKey(row);
+      if (normalized.has(key)) continue;
+      normalized.add(key);
       const kind = validKinds(row);
-      const query = statement.queryPlans?.find(item => item.planKey === row.planKey);
-      const operator = query && row.operatorKey && query.operatorKeys.includes(row.operatorKey) ? row.operatorKey : undefined;
-      const item = add('plan/' + statementOrdinal + '/diagnostic/' + row.diagnosticId, kind, 'measurement', statementKey, query?.planKey);
-      register(item);
-      refer(item, { key: 'diagnostic/' + statementOrdinal + '/' + row.diagnosticId, source: 'plan', views: ['계획 진단'],
-        scope: operator ? 'operator' : query ? 'query' : 'statement', statement: statementKey, plan: query?.planKey, operator,
-        rule: row.ruleId, description: row.description, limitation: row.limitations[0], origin: row,
-        navigation: row.operatorKey && !operator ? undefined : planNavigation(statement, query, operator) });
+      const query = row.planKey ? statement.queryPlans?.find(item => item.planKey === row.planKey) : undefined;
+      const operator = query && row.operatorKey && query.operatorKeys.includes(row.operatorKey) &&
+        statement.operators.some(op => op.operatorKey === row.operatorKey && op.planKey === query.planKey) ? row.operatorKey : undefined;
+      const owned = !!statementKey && row.statementKey === statementKey && (!row.planKey || !!query) && (!row.operatorKey || !!operator);
+      const scope = owned ? operator ? 'operator' : query ? 'query' : 'statement' : 'session';
+      const item = add('plan/diagnostic/' + key, kind, owned && hasExplicitWarning(row) ? 'warning' : 'measurement',
+        owned ? statementKey : undefined, owned ? query?.planKey : undefined);
+      if (owned) register(item);
+      refer(item, { key: 'diagnostic/' + key, source: 'plan', views: ['계획 진단'],
+        scope, statement: item.statement, plan: item.plan, operator: owned ? operator : undefined,
+        rule: row.ruleId, description: row.description, limitation: owned ? row.limitations[0] : '소속 실행계획 범위를 확인할 수 없습니다.', origin: row,
+        navigation: owned ? planNavigation(statement, query, operator) : undefined });
       act(item, { type: 'plan', availability: 'guide', steps: row.verificationSteps, limit: '원본 범위를 확인하세요.' });
     }
   }
 
   mark('plan-normalization-and-grouping');
   const rewrites = new Map<number, RewriteOption[]>();
-  const rewriteEdits: { item: ReviewItem; option: RewriteOption }[] = [];
+  const rewriteEdits: RewriteEdit[] = [];
   for (const option of input.analysis?.rewrites ?? []) {
     const existing = rewrites.get(option.findingIndex) ?? [];
     if (!rewrites.has(option.findingIndex)) rewrites.set(option.findingIndex, existing);
@@ -313,7 +363,10 @@ export function integrateTuning(input: IntegratedInput, profile?: (phase: string
         option, assessment, validation, reasons: option.reason ? [reasonLabels[option.reason]] : undefined });
       if (validation) refer(item, { key: item.key + '/validation/' + rewriteKey(option), source: 'validation', views: ['개선 SQL 검증'],
         scope: 'statement', statement, description: validation === 'passed' ? '구문·AST 검증 통과' : '구문 검증 보류 또는 실패' });
-      if (option.overlapsAnother) rewriteEdits.push({ item, option });
+      const { sourceStart, sourceLength } = option.range;
+      if (Number.isSafeInteger(sourceStart) && sourceStart >= 0 && Number.isSafeInteger(sourceLength) && sourceLength > 0 &&
+        Number.isSafeInteger(sourceStart + sourceLength))
+        rewriteEdits.push({ item, option, start: sourceStart, end: sourceStart + sourceLength });
     });
     const link = statement && statements.has(statement) ? input.links?.get(statement) : undefined;
     const plan = link && byPlanStatement.get(link.statement);
@@ -328,24 +381,7 @@ export function integrateTuning(input: IntegratedInput, profile?: (phase: string
   });
 
   mark('sql-schema-and-actions');
-  let relationshipLimit = 0;
-  rewriteEdits.sort((a, b) => a.option.range!.sourceStart - b.option.range!.sourceStart);
-  let activeEdits: typeof rewriteEdits = [];
-  for (const row of rewriteEdits) {
-    const range = row.option.range!;
-    const inRange = activeEdits.filter(previous => previous.option.range!.sourceStart + previous.option.range!.sourceLength > range.sourceStart);
-    for (const previous of inRange.slice(0, 32)) {
-      if (previous.item === row.item) {
-        if (!row.item.related.some(edge => edge.type === 'overlap' && edge.target === row.item.key))
-          row.item.related.push({ type: 'overlap', target: row.item.key });
-      } else {
-        related(row.item, previous.item, 'overlap');
-        related(previous.item, row.item, 'overlap');
-      }
-    }
-    relationshipLimit += Math.max(0, inRange.length - 32);
-    activeEdits = [...inRange.slice(0, 32), row];
-  }
+  const editPairs = editRelationships(rewriteEdits);
   mark('range-relationships');
   const structure = input.analysis?.structure;
   const structureStatements = new Map(structure?.statements.map(row => [row.key, row]));
@@ -372,7 +408,7 @@ export function integrateTuning(input: IntegratedInput, profile?: (phase: string
   return { items, byKey, evidence, actions, counts: {
     sql: input.analysis?.findings.length ?? 0, plan: planFindings, references, evidence: evidence.size,
     derived: [...evidence.values()].filter(row => row.source === 'runtime' && row.rank !== undefined).length,
-    repeated: references - evidence.size, proposals: indexModel?.proposals.length ?? 0, relationshipLimit,
-  }, input };
+    repeated: references - evidence.size, proposals: indexModel?.proposals.length ?? 0, relationshipLimit: editPairs.skipped,
+  }, editPairs, input };
 }
 export type IntegratedAnalysis = ReturnType<typeof integrateTuning>;

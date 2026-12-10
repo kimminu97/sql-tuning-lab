@@ -16,7 +16,8 @@ import { procedureControls, procedureFinalAccuracy, procedureFlow, procedureHier
 import { rewriteDates, rewriteExport, rewriteNullAndAntiJoin, rewriteOptional, rewriteProcedureAndPlan, rewriteStaleAndScale } from './rewrite-workflow.mjs';
 import { indexFinalAccuracy, schemaDdl, schemaExports, schemaFinalAccuracy, schemaIndexes, schemaJson, schemaNull, schemaRace, schemaRewrite } from './schema-workflow.mjs';
 import { integratedBlocked, integratedExport, integratedIndex, integratedMeasurements, integratedOverview, integratedRewrite,
-  integratedRewriteTargetDatabase, integratedScope } from './integrated-workflow.mjs';
+  integratedAutomaticLinkFinal, integratedOverlapLimitFinal, integratedRelationNavigationFinal, integratedRelinkFinal, integratedRewriteTargetDatabase, integratedScope,
+  integratedSqlFailureFinal } from './integrated-workflow.mjs';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { request as requestHttp } from 'node:http';
@@ -370,6 +371,11 @@ e2e('71 independent QueryPlan warning ownership, incomplete cardinality and priv
 e2e('72 ambiguous names, scalar alias blocking and preserving schema after malformed JSON', schemaFinalAccuracy);
 e2e('73 index availability, explicit INCLUDE coverage and environment invalidation', indexFinalAccuracy);
 e2e('74 procedure lifetime holds, joined writes and Unicode navigation', procedureFinalAccuracy, { width: 360, height: 850 });
+e2e('75 integrated relink clears dependent progress only', integratedRelinkFinal);
+e2e('76 integrated relationship navigation retains two edits with one button', integratedRelationNavigationFinal, { width: 360, height: 850 });
+e2e('77 integrated synthetic overlap budget reaches the report', integratedOverlapLimitFinal);
+e2e('78 integrated SQL failure and stale response preserve plan evidence', integratedSqlFailureFinal);
+e2e('79 automatic link restored after a closed-panel manual override requires fresh review', integratedAutomaticLinkFinal);
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

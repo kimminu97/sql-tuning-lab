@@ -19,7 +19,7 @@ import { PlanStatisticsLinks } from './PlanStatisticsLinks';
 import type { SchemaIndexAssessment } from '../schema/schemaModels';
 import { IntegratedTuningPanel, type IntegratedControls } from '../integrated/IntegratedTuningPanel';
 import { integrateTuning, type IntegratedInput } from '../integrated/integratedAnalysis';
-import { integratedReportBlocks, summarizeIntegrated, type ProgressMap } from '../integrated/integratedSummary';
+import { integratedReportBlocks, retainProgress, summarizeIntegrated, type ProgressMap } from '../integrated/integratedSummary';
 import { correlationBlocks } from '../report/planStatisticsReport';
 
 const noPlanEvidence = { before: null, after: null };
@@ -117,6 +117,9 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
     [analysis, comparison, correlation, currentIndexReviews, integratedInput, plan]);
   const integrated = useMemo(() => !!integratedControls && (integratedOpen || open) ? integrateTuning(input) : null,
     [input, !!integratedControls, integratedOpen, open]);
+  useLayoutEffect(() => {
+    if (integrated) setProgress(previous => retainProgress(integrated, previous));
+  }, [integrated]);
   const integratedReport = useMemo(() => integrated && open && (integrated.items.length || input.schema) ?
     integratedReportBlocks(integrated, summarizeIntegrated(integrated, progress)) : undefined, [integrated, open, input.schema, progress]);
   const [reviewed, setReviewed] = useState<ReportDocument | null>(null);

@@ -140,6 +140,128 @@ it('preserves unrelated operator progress and expires SQL action progress on sou
   expect(progressFor(replaced, replaced.byKey.get(lookup.key)!, progress)).toBe('unreviewed');
 });
 
+it('does not reuse progress when an equivalent link is confirmed again', () => {
+  const plan = planFixture();
+  const analysis = sqlAnalysis('SQL009', [int]);
+  const createLink = () => new Map([[sqlStatement, { kind: 'manual' as const, statement }]]);
+  const before = integrateTuning({ analysis, plan, links: createLink() });
+  const row = before.byKey.get('sql/0')!;
+  const saved = new Map([[row.key, { status: 'reviewing' as const, basis: progressBasis(before, row) }]]);
+  const sameLink = integrateTuning({ analysis, plan, links: new Map(before.input.links) });
+  expect(progressFor(sameLink, sameLink.byKey.get(row.key)!, saved)).toBe('reviewing');
+  const after = integrateTuning({ analysis, plan, links: createLink() });
+  expect(progressFor(after, after.byKey.get(row.key)!, saved)).toBe('unreviewed');
+});
+
+const allOverlap = (size: number) => Array.from({ length: size }, () => [10, 40] as const);
+const overlapCases = [
+  { name: '32 coincident edits', ranges: allOverlap(32), all: 496, checked: 496, omitted: 0 },
+  { name: '33 coincident edits', ranges: allOverlap(33), all: 528, checked: 528, omitted: 0 },
+  { name: '34 coincident edits', ranges: allOverlap(34), all: 561, checked: 560, omitted: 1 },
+  { name: '36 coincident edits', ranges: allOverlap(36), all: 630, checked: 624, omitted: 6 },
+  { name: '36 coincident edits in two independent groups',
+    ranges: [...allOverlap(36), ...Array.from({ length: 36 }, () => [60, 90] as const)], all: 1260, checked: 1248, omitted: 12 },
+  { name: 'identical, contained, partial and adjacent ranges',
+    ranges: [[0, 10], [0, 10], [2, 5], [8, 15], [15, 22], [21, 30]] as const, all: 6, checked: 6, omitted: 0 },
+];
+
+it.each(overlapCases)('matches the independent pair oracle for $name', ({ ranges, all, checked, omitted }) => {
+  const sql = sqlAnalysis('SQL002', []);
+  const rewrites = ranges.map(([start, end], findingIndex) => ({
+    ...day, findingIndex, overlapsAnother: true, range: { ...findRange, sourceStart: start, sourceLength: end - start },
+  }));
+  const result = integrateTuning({ analysis: { ...sql, findings: ranges.map(() => rule('SQL002')), rewrites }, plan: null });
+  const oracle = ranges.flatMap(([start, end], i) =>
+    ranges.slice(0, i).filter(([previousStart, previousEnd]) => previousStart < end && start < previousEnd));
+  expect(oracle).toHaveLength(all);
+  expect(result.items.flatMap(row => row.related.filter(edge => edge.type === 'overlap'))).toHaveLength(checked * 2);
+  expect(result.counts.relationshipLimit).toBe(omitted);
+  const total = ranges.length * (ranges.length - 1) / 2;
+  expect(result.editPairs).toEqual({ edits: ranges.length, total, candidates: all, ineligible: total - all,
+    inspected: checked, overlaps: checked, skipped: omitted, hidden: 0 });
+  expect(summarizeIntegrated(result, new Map()).counts.relationshipsHeld).toBe(omitted);
+});
+
+it('removes scopes with no valid SQL and Showplan owner from coverage counts', () => {
+  const analysis = sqlAnalysis('SQL002', [day]);
+  const plan = planFixture();
+  const links = new Map([[sqlStatement, { kind: 'manual' as const, statement: 'not-in-this-upload' }]]);
+  const input = { analysis, plan, links };
+  expect(coverage(input).links).toBe('unlinked');
+  expect(integrateTuning(input).byKey.get('sql/0')?.related).toEqual([]);
+});
+
+it('keeps an orphan diagnostic in the raw total without inventing a destination', () => {
+  const plan = planFixture({ conversion: true });
+  const warning = plan.statements[0].diagnostics![0];
+  warning.statementKey = 'b2/s1';
+  const result = integrateTuning({ analysis: null, plan });
+  const fact = [...result.evidence.values()].find(item => item.rule === 'PLAN001');
+  expect(result.counts.plan).toBe(1);
+  expect(fact?.scope).toBe('session');
+  expect(fact?.statement).toBeUndefined();
+  expect(fact?.navigation).toBeUndefined();
+});
+
+it('keeps supported relational source evidence attached to each QueryPlan even at the same NodeId', () => {
+  const plan = planFixture({ lookups: 2 });
+  const [a, b] = plan.statements[0].operators;
+  const values = ['9007199254740991', '9007199254740993'];
+  a.workerCounters![0].actualLogicalReads = values[0];
+  b.workerCounters![0].actualLogicalReads = values[1];
+  expect(a.nodeId).toBe(b.nodeId);
+  const facts = [...integrateTuning({ analysis: null, plan }).evidence.values()]
+    .filter(fact => fact.metric === 'logical');
+  expect(facts.map(fact => [fact.plan, fact.operator, fact.value])).toEqual([
+    [a.planKey, a.operatorKey, values[0]], [b.planKey, b.operatorKey, values[1]],
+  ]);
+});
+
+it('keeps adjacent 53-bit values, UInt64 and an above-UInt64 aggregate in their proper ranking scope', () => {
+  const plan = planFixture();
+  const statement = plan.statements[0];
+  const query = statement.queryPlans![0];
+  const original = statement.operators[0];
+  query.completedRuntimeEvidence = true;
+  const values = ['9007199254740991', '9007199254740992', '9007199254740993', '18446744073709551615'];
+  const worker = original.workerCounters![0];
+  const operators = values.map((value, index) => ({ ...original, nodeId: index,
+    operatorKey: query.planKey + '/op-' + index, serialRuntime: true, workerCounters: [{ ...worker, actualLogicalReads: value }] }));
+  const split = { ...original, nodeId: 4, operatorKey: query.planKey + '/op-4', counterCount: 2, serialRuntime: false,
+    actualRows: '18446744073709551616', workerCounters: [{ ...worker, actualRows: '18446744073709551615' },
+      { ...worker, thread: 1, actualRows: '1' }] };
+  statement.operators = [...operators, split];
+  statement.missingIndexes = [];
+  statement.diagnostics = [];
+  query.operatorKeys = [...operators, split].map(op => op.operatorKey);
+  const model = integrateTuning({ analysis: null, plan });
+  const logical = [...model.evidence.values()].filter(fact => fact.metric === 'logical');
+  expect(logical.map(fact => [fact.value, fact.rank])).toEqual(values.map((value, index) => [value, 4 - index]));
+  const splitRecords = [...model.evidence.values()].filter(fact => fact.operator === split.operatorKey);
+  expect(splitRecords.find(fact => fact.description === '반환 행')?.value).toBe('18446744073709551616');
+  expect(splitRecords.some(fact => fact.metric === 'logical' && fact.rank !== undefined)).toBe(false);
+  expect(JSON.stringify(summarizeIntegrated(model, new Map()))).not.toContain('18446744073709551616');
+});
+
+it('retains recorded scan count and scan completion as two independent values', () => {
+  const plan = planFixture();
+  const op = plan.statements[0].operators[0];
+  op.actualEndOfScans = '9007199254740993';
+  op.workerCounters![0].actualScans = '9007199254740992';
+  const result = integrateTuning({ analysis: null, plan });
+  expect([...result.evidence.values()].find(fact => fact.description === '스캔 종료 횟수')?.value).toBe('9007199254740993');
+  expect([...result.evidence.values()].find(fact => fact.description.startsWith('작업자 스캔 횟수'))?.value).toBe('9007199254740992');
+});
+
+it('keeps an allowed rewrite awaiting index environment confirmation separate from a known index block', () => {
+  const plan = planFixture();
+  const analysis = sqlAnalysis('SQL002', [day]);
+  const key = plan.statements[0].missingIndexes[0].review!.suggestionKey;
+  const result = integrateTuning({ analysis, plan, schema: true,
+    indexAssessments: new Map([[key, { ...indexAssessment, state: 'name-only', holdReason: 'schema-environment' }]]) });
+  expect(result.byKey.get('index/' + key)?.actions.find(action => action.type === 'index-draft')?.availability).toBe('pending');
+});
+
 it('retains independent metric directions and includes read-ahead without converting RelOp UInt64', () => {
   const makeRun = (rows: string, cpu: number, time: number, ahead: number) => {
     const text = "Table 'Synthetic'. Scan count 1, logical reads " + rows + ", physical reads 0, read-ahead reads " + ahead + ".\n" +
