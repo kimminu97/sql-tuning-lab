@@ -18,6 +18,7 @@ public sealed record ExistingIndexPairs(IReadOnlyList<ExistingIndexPair> Rows, l
 
 public static class SchemaIndexReview
 {
+    private const int MaxIndexReview = 1024;
     private sealed record Layout(SchemaIndex Metadata, string[] Keys, bool?[] Directions, HashSet<string> Includes);
 
     public static SchemaIndexAssessment Review(SchemaUse use, IndexDraftInput input, bool generate = false)
@@ -34,10 +35,11 @@ public static class SchemaIndexReview
         var reviewed = 0;
         var keyChecks = 0;
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var layouts = new Dictionary<SchemaObject, Layout[]>(ReferenceEqualityComparer.Instance);
         foreach (var input in proposals.Take(maximum))
         {
             token.ThrowIfCancellationRequested();
-            var result = Review(use, lookup, input, false);
+            var result = Review(use, lookup, input, false, layouts);
             if (result.State != "bound") continue;
             reviewed++;
             if (result.KeyCount.HasValue) keyChecks++;
@@ -47,7 +49,8 @@ public static class SchemaIndexReview
         return new(reviewed, proposals.Count - reviewed, keyChecks, counts);
     }
 
-    private static SchemaIndexAssessment Review(SchemaUse use, SchemaLookup catalog, IndexDraftInput input, bool generate)
+    private static SchemaIndexAssessment Review(SchemaUse use, SchemaLookup catalog, IndexDraftInput input, bool generate,
+        Dictionary<SchemaObject, Layout[]>? layouts = null)
     {
         var prepared = IndexDraftService.Prepare(input, 4096);
         if (prepared.Eligibility.HoldReason is { } legacyHold)
@@ -105,9 +108,9 @@ public static class SchemaIndexReview
         var proposed = new Layout(new(null, null, "nonclustered", false, false, false, false, null, false, false, []),
             prepared.Keys.ToArray(), Enumerable.Repeat<bool?>(false, keys.Count).ToArray(),
             prepared.Includes.ToHashSet(StringComparer.Ordinal));
-        const int maxIndexReview = 1024;
+        var existingLayouts = layouts is null ? obj.Indexes.Take(MaxIndexReview).Select(LayoutOf) : GetLayouts(layouts, obj);
         var catalogState = use.Snapshot.SourceKind == "catalog";
-        var relations = obj.Indexes.Take(maxIndexReview).Select(LayoutOf)
+        var relations = existingLayouts
             .Select(existing => (Existing: existing, Relation: Relate(proposed, existing, catalogState)))
             .Where(row => row.Relation.Relation != "none").Select(row =>
                 new SchemaIndexRelation(row.Existing.Metadata.Name, row.Relation.Relation, row.Relation.Common,
@@ -130,7 +133,15 @@ public static class SchemaIndexReview
         var draft = generate && hold is null ? IndexDraftService.Generate(input with { Build = build }) : null;
         hold ??= draft?.HoldReason;
         return new("bound", hold, bytes, fixedBytes, keys.Count, byteLimit, countLimit, keyStatus, obj.IndexesComplete, relations,
-            implicitKeys, hold is null ? draft : null, Math.Max(0, obj.Indexes.Count - maxIndexReview));
+            implicitKeys, hold is null ? draft : null, Math.Max(0, obj.Indexes.Count - MaxIndexReview));
+    }
+
+    private static Layout[] GetLayouts(Dictionary<SchemaObject, Layout[]> layouts, SchemaObject obj)
+    {
+        if (layouts.TryGetValue(obj, out var existing)) return existing;
+        var normalized = obj.Indexes.Take(MaxIndexReview).Select(LayoutOf).ToArray();
+        layouts.Add(obj, normalized);
+        return normalized;
     }
 
     public static ExistingIndexPairs Existing(SchemaUse use, int objectIndex)

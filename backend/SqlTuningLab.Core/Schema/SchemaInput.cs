@@ -173,11 +173,24 @@ public static class SchemaInput
         return snapshot;
     }
 
-    internal static bool SafeName(string? text) => text is { Length: > 0 and <= 128 } &&
-        !string.IsNullOrWhiteSpace(text) && ValidText(text) && text.All(c => !char.IsControl(c));
+    internal static bool SafeName(string? text)
+    {
+        if (text is not { Length: > 0 and <= 128 } || string.IsNullOrWhiteSpace(text) || !ValidText(text)) return false;
+        foreach (var character in text)
+            if (char.IsControl(character)) return false;
+        return true;
+    }
+
     private static bool SafeOptionalName(string? text) => text is null || SafeName(text);
     private static bool Expression(string? text) => text is null || text.Length <= 16384 && ValidText(text);
-    internal static bool ValidText(string text) => !text.Contains('\0') && !text.EnumerateRunes().Any(rune => rune == Rune.ReplacementChar);
+
+    internal static bool ValidText(string text)
+    {
+        foreach (var rune in text.EnumerateRunes())
+            if (rune.Value == 0 || rune == Rune.ReplacementChar) return false;
+        return true;
+    }
+
     private static bool ValidType(SchemaType? type)
     {
         if (type is null || !SafeName(type.Name) || !SafeOptionalName(type.SystemName) ||

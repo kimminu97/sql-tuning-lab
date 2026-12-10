@@ -37,6 +37,69 @@ public sealed class SchemaAnalysisTests
     private static string FileText(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Golden", name));
     private static SchemaSnapshot Catalog() => SchemaInput.Import("json", FileText("schema-metadata.json"));
     private static SchemaUse Use(SchemaSnapshot? snapshot = null, bool confirmed = false) => new(snapshot ?? Catalog(), "SchemaLab", "dbo", confirmed);
+
+    [Fact]
+    public void SchemaIdentifierValidationPreservesUnicodeAndRejectsInvalidNames()
+    {
+        var schema = Use();
+        foreach (var name in new[] { "키 😀", new string('x', 128) })
+            Assert.Equal(name, SchemaInput.ValidateUse(schema with { DefaultSchema = name }).DefaultSchema);
+
+        foreach (var name in new[] { "", " \t", "a\0b", "a\u0085b", "a\uFFFDb", "a\uD800b", new string('x', 129) })
+            Assert.Equal("context", Assert.Throws<SchemaInputException>(
+                () => SchemaInput.ValidateUse(schema with { DefaultSchema = name })).Code);
+    }
+
+    [Fact]
+    public void SchemaExpressionValidationAllowsWhitespaceAndRejectsInvalidUnicode()
+    {
+        var schema = Use();
+        var table = schema.Snapshot.Objects[0];
+        var column = table.Columns[0];
+        SchemaUse WithExpression(string expression)
+        {
+            var columns = table.Columns.ToArray();
+            columns[0] = column with { Expression = expression };
+            var objects = schema.Snapshot.Objects.ToArray();
+            objects[0] = table with { Columns = columns };
+            return schema with { Snapshot = schema.Snapshot with { Objects = objects } };
+        }
+
+        const string valid = "N'키 😀'\r\n\t";
+        Assert.Equal(valid, SchemaInput.ValidateUse(WithExpression(valid)).Snapshot.Objects[0].Columns[0].Expression);
+        foreach (var invalid in new[] { "'\0'", "'\uFFFD'", "'\uDC00'" })
+            Assert.Equal("column", Assert.Throws<SchemaInputException>(
+                () => SchemaInput.ValidateUse(WithExpression(invalid))).Code);
+    }
+
+    [Fact]
+    public void IndexSummaryReusesLayoutsWithinTheResolvedObjectAndCurrentSnapshot()
+    {
+        var ddl = """
+            USE LabOne;
+            CREATE TABLE dbo.T(Id int NOT NULL);
+            CREATE INDEX IX_Id ON dbo.T(Id);
+            USE LabTwo;
+            CREATE TABLE dbo.T(Id int NOT NULL);
+            CREATE INDEX IX_Id ON dbo.T(Id) WHERE Id > 0;
+            """;
+        var schema = Use(SchemaInput.Import("ddl", ddl), confirmed: true);
+        var first = Proposal("Id", "") with { Database = "[LabOne]" };
+        var second = first with { Database = "[LabTwo]" };
+        var summary = SchemaIndexReview.Summarize(schema, [first, second, first], CancellationToken.None);
+        Assert.Equal(3, summary.Reviewed);
+        Assert.Equal(3, summary.KeyChecks);
+        Assert.Equal(0, summary.Unreviewed);
+        Assert.Equal(2, summary.Relations["exact"]);
+        Assert.Equal(1, summary.Relations["filtered-or-unknown"]);
+
+        var changed = Use(SchemaInput.Import("ddl", ddl.Replace("CREATE INDEX IX_Id ON dbo.T(Id);", "")), confirmed: true);
+        var next = SchemaIndexReview.Summarize(changed, [first, second, first], CancellationToken.None);
+        Assert.Equal(3, next.Reviewed);
+        Assert.Equal("filtered-or-unknown", Assert.Single(next.Relations).Key);
+        Assert.Equal(1, next.Relations["filtered-or-unknown"]);
+    }
+
     private sealed record Golden(string Id, string Sql, string Pattern, string Code, string State, string? Ddl, string? Scope);
     public static IEnumerable<object?[]> GoldenCases()
     {
