@@ -90,7 +90,7 @@ npm run test -- src/integrated/integratedAnalysis.test.ts src/rewriteCandidates.
 | 13-B-6 인덱스·프로시저 | 신규 독립 87개에서 기준 빌드의 26개 실패를 수정했다. XSD·XPath, Index Key·INCLUDE·ColumnId, DML 대상·수명·방향과 그래프 제한을 대조했다. [인덱스·프로시저 최종 검증](index-and-procedure-final-validation.md) |
 | 13-B-7 종합 분석 | 백로그 B1-01~03을 수정하고 기존 Golden 13개에 독립 Vitest 13개와 Chrome 5개를 보강했다. 근거 소유, 정밀도, 전제조건, 상태와 내보내기 집계를 대조했다. [종합 분석 최종 검증](integrated-analysis-final-validation.md) |
 | 13-B-8 백엔드·전송 | 같은 Release 조건에서 루프백 47개 응답 원문을 대조했다. 2,000객체 검증은 1.523→0.632ms였고, 동일 객체 인덱스 요약의 독립 API 비교는 142.43→86.38ms였다. SQL·XML·직렬화 및 Chrome 수신 비용을 분리 기록했다. [백엔드·전송 검증](backend-performance-final-validation.md) |
-| 13-B-9 프런트엔드 렌더링 | 동일 입력·뷰포트에서 대량 목록·그래프·Monaco·보고서의 시간과 DOM, 실제 표시량을 대조한다. |
+| 13-B-9 프런트엔드 렌더링 | 고밀도 종합 모델 교차 중앙값 23.94→19.73ms. 실행계획의 선택 렌더링을 줄이고 동일한 연결 경로를 유지하며 SVG DOM을 줄였다. 목록·Monaco·스키마의 수신 이후 단계를 별도로 기록했다. [프런트엔드 계측](frontend-performance-final-validation.md) |
 | 13-B-10 메모리·반복 사용 | 반복 편집·파일 교체·복원·다운로드 동안 모델, 이벤트 리스너, 분리 DOM, Blob URL과 한계 도달을 확인한다. |
 | 13-B-11 UI·UX·접근성 | 키보드 이동·포커스·리더 상태, 모바일 표, 장문 개체 및 오류 메시지를 점검한다. |
 | 13-B-12 보안 | 요청 경계, XML·JSON 자원 제한과 차단, 출력·로그·클립보드에서 합성 민감 표식 노출을 점검한다. |

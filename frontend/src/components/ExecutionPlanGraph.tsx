@@ -20,36 +20,42 @@ function fitView(layout: Size, size: Size): View {
   return { x: (size.width - layout.width * scale) / 2, y: (size.height - layout.height * scale) / 2, scale };
 }
 
+const GraphEdges = memo(function GraphEdges({ layout }: { layout: GraphLayout }) {
+  return <svg className="plan-graph-edges" width={layout.width} height={layout.height} aria-hidden="true">
+    {layout.edges.length > 0 &&
+      <path d={layout.edges.map(edge => edge.path).join(' ')} vectorEffect="non-scaling-stroke" />}
+  </svg>;
+});
+
+const GraphButton = memo(function GraphButton({ node, index, selected, focused }: {
+  node: GraphLayout['nodes'][number]; index: number; selected: boolean; focused: boolean;
+}) {
+  const op = node.operator;
+  const warningCount = op.warningKinds?.length ?? 0;
+  const cardinalityReview = showsCardinalityReview(op);
+  return <button type="button" className="plan-graph-node" data-graph-index={index}
+    style={{ left: node.x, top: node.y, width: nodeWidth, height: nodeHeight }}
+    tabIndex={focused ? 0 : -1} aria-pressed={selected}>
+    <strong className="plan-graph-label" title={op.physicalOp ?? missing}>{op.physicalOp ?? missing}</strong>
+    <span className="plan-graph-label" title={op.logicalOp ?? missing}>논리 {op.logicalOp ?? missing}</span>
+    <span>NodeId {op.nodeId ?? missing}</span>
+    <span className="plan-graph-label">예상 {op.estimateRows ?? missing} · 실제 {op.actualRows ?? missing}</span>
+    {(warningCount > 0 || cardinalityReview) && <span className="plan-graph-flags">
+      {warningCount > 0 && <span><span aria-hidden="true">⚠ </span>XML 경고 {warningCount}개</span>}
+      {cardinalityReview && <span>행 수 차이 검토</span>}
+    </span>}
+    {!!op.planDiagnosticRules?.length && <span className="plan-graph-label plan-graph-diagnostics">
+      {op.planDiagnosticRules.join(' · ')}
+    </span>}
+  </button>;
+});
+
 const GraphScene = memo(function GraphScene({ layout, selected, focus }: { layout: GraphLayout; selected: string; focus: string }) {
-  return (
-    <>
-      <svg className="plan-graph-edges" width={layout.width} height={layout.height} aria-hidden="true">
-        {layout.edges.map(edge => <path key={edge.child} d={edge.path} vectorEffect="non-scaling-stroke" />)}
-      </svg>
-      {layout.nodes.map((node, index) => {
-        const op = node.operator;
-        const warningCount = op.warningKinds?.length ?? 0;
-        const cardinalityReview = showsCardinalityReview(op);
-        return (
-          <button key={node.key} type="button" className="plan-graph-node" data-graph-index={index}
-            style={{ left: node.x, top: node.y, width: nodeWidth, height: nodeHeight }}
-            tabIndex={focus === node.key ? 0 : -1} aria-pressed={selected === node.key}>
-            <strong className="plan-graph-label" title={op.physicalOp ?? missing}>{op.physicalOp ?? missing}</strong>
-            <span className="plan-graph-label" title={op.logicalOp ?? missing}>논리 {op.logicalOp ?? missing}</span>
-            <span>NodeId {op.nodeId ?? missing}</span>
-            <span className="plan-graph-label">예상 {op.estimateRows ?? missing} · 실제 {op.actualRows ?? missing}</span>
-            {(warningCount > 0 || cardinalityReview) && <span className="plan-graph-flags">
-              {warningCount > 0 && <span><span aria-hidden="true">⚠ </span>XML 경고 {warningCount}개</span>}
-              {cardinalityReview && <span>행 수 차이 검토</span>}
-            </span>}
-            {!!op.planDiagnosticRules?.length && <span className="plan-graph-label plan-graph-diagnostics">
-              {op.planDiagnosticRules.join(' · ')}
-            </span>}
-          </button>
-        );
-      })}
-    </>
-  );
+  return <>
+    <GraphEdges layout={layout} />
+    {layout.nodes.map((node, index) => <GraphButton key={node.key} node={node} index={index}
+      selected={selected === node.key} focused={focus === node.key} />)}
+  </>;
 });
 
 function GraphViewport({ layout, review, selectedOperatorKey, onSelectOperator }: {

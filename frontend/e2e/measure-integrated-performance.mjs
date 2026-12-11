@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createServer } from 'vite';
 import { analyze, download, endpoint, enterSql, fixture, graph, payload, planInput, project, report, runSql, single,
@@ -14,6 +14,8 @@ const resultFile = process.argv[2];
 if (!resultFile) throw new Error('Specify the local performance output file.');
 const baseline = process.argv.includes('--baseline');
 const fullOnly = process.argv.includes('--full-input-only');
+const modelOnly = process.argv.includes('--model-only');
+const uiOnly = process.argv.includes('--ui-only');
 const rounds = Number(process.env.SQL_TUNING_BENCH_ROUNDS ?? 10);
 const warmup = Number(process.env.SQL_TUNING_BENCH_WARMUP ?? 3);
 const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -22,8 +24,11 @@ const heap = () => performance.memory?.usedJSHeapSize ?? null;
 const stats = (rows) => Object.fromEntries([...new Set(rows.flatMap(row => Object.keys(row)))].flatMap(key => {
   const values = rows.map(row => row[key]).filter(Number.isFinite).sort((a, b) => a - b);
   if (!values.length) return [];
+  const mean = values.reduce((total, value) => total + value, 0) / values.length;
   return [[key, { n: values.length, median: fmt((values[Math.floor(values.length / 2)] + values[Math.floor((values.length - 1) / 2)]) / 2),
-    min: fmt(values[0]), max: fmt(values.at(-1)) }]];
+    min: fmt(values[0]), max: fmt(values.at(-1)), mean: fmt(mean),
+    p95: fmt(values[Math.ceil(values.length * .95) - 1]),
+    deviation: fmt(Math.sqrt(values.reduce((total, value) => total + (value - mean) ** 2, 0) / values.length)) }]];
 }));
 const sql = Array.from({ length: 1088 }, (_, i) => 'SELECT * FROM dbo.SampleT WHERE Id=' + i + ';').join('\n');
 const procedure = ['CREATE PROCEDURE dbo.BenchmarkProc AS BEGIN',
@@ -218,9 +223,21 @@ async function fullInputInChrome(stack) {
 }
 
 async function benchmarkModel(stack) {
-  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+  const modulePath = '/src/integrated/integratedAnalysis.ts';
+  const referencePath = process.env.SQL_TUNING_MODEL_REFERENCE;
+  const reference = referencePath ? await readFile(referencePath, 'utf8') : undefined;
+  let referenceLoaded = false;
+  const plugins = reference ? [{ name: 'integrated-model-reference', enforce: 'pre',
+    load(id) {
+      if (!id.endsWith(modulePath + '?benchmark-reference')) return;
+      referenceLoaded = true;
+      return reference;
+    } }] : [];
+  const server = await createServer({ configFile: false, plugins, server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
   try {
-    const { integrateTuning } = await server.ssrLoadModule('/src/integrated/integratedAnalysis.ts');
+    const current = await server.ssrLoadModule(modulePath);
+    const variants = reference ? [current, await server.ssrLoadModule(modulePath + '?benchmark-reference')] : [current];
+    if (reference) assert.ok(referenceLoaded, 'Vite must load the reference source in the comparison module.');
     const loadSchema = (size) => request(stack, '/api/schema/import', { kind: 'ddl', text: schemaText(size) });
     const small = await analyzeSql(stack, 'SELECT Id FROM dbo.SampleT WHERE YEAR(D)=2026;');
     const large = await analyzeSql(stack, sql);
@@ -235,8 +252,9 @@ async function benchmarkModel(stack) {
     ];
     const output = [];
     for (const [label, analysis, plan, size] of workload) {
-      const performanceRows = [];
+      const performanceRows = variants.map(() => []);
       let counts;
+      const fingerprints = [];
       for (let i = 0; i < warmup + rounds; i++) {
         const imported = size ? await loadSchema(size) : undefined;
         const schema = imported ? { snapshot: imported.value.snapshot, database: 'DemoLab', defaultSchema: 'dbo', planConfirmed: false } : undefined;
@@ -244,18 +262,34 @@ async function benchmarkModel(stack) {
           ? await request(stack, '/api/schema/evaluate', { sql: candidates, schema }) : undefined;
         const assessments = new Map((checked?.value.candidates ?? []).map(row =>
           [row.pattern + '/' + row.sourceStart + '/' + row.sourceLength, row]));
-        const timings = { schemaApi: imported?.elapsed, schemaBytes: imported?.bytes, schemaEvidenceApi: checked?.elapsed,
-          schemaEvidenceBytes: checked?.bytes };
-        const start = performance.now();
-        const model = integrateTuning({ analysis: analysis.value, plan: plan?.value ?? null,
-          schema: !!schema, schemaScope: schema, assessments }, (name, ms) => { timings[name] = ms; });
-        timings.integrated = performance.now() - start;
-        counts = { ...model.counts, all: model.items.length, actions: model.actions.size, catalog: size,
-          statements: analysis.value.structure?.statements?.length ?? 0, sqlBytes: analysis.bytes, planBytes: plan?.bytes,
-          overlapItems: model.items.filter(item => item.related.some(edge => edge.type === 'overlap')).length };
-        if (i >= warmup) performanceRows.push(timings);
+        const input = { analysis: analysis.value, plan: plan?.value ?? null, schema: !!schema, schemaScope: schema, assessments };
+        for (let offset = 0; offset < variants.length; offset++) {
+          const side = (i + offset) % variants.length;
+          const timings = { schemaApi: imported?.elapsed, schemaBytes: imported?.bytes, schemaEvidenceApi: checked?.elapsed,
+            schemaEvidenceBytes: checked?.bytes };
+          const start = performance.now();
+          const model = variants[side].integrateTuning(input, (name, ms) => { timings[name] = ms; });
+          timings.integrated = performance.now() - start;
+          if (i >= warmup) performanceRows[side].push(timings);
+          if (i === warmup + rounds - 1) {
+            const result = {
+              counts: model.counts, editPairs: model.editPairs, itemKeys: [...model.byKey.keys()],
+              items: model.items.map(item => ({ ...item, evidence: item.evidence.map(row => row.key),
+                actions: item.actions.map(row => row.key) })),
+              evidence: [...model.evidence],
+              actions: [...model.actions].map(([key, action]) => [key, { ...action, proposal: action.proposal?.key }]),
+            };
+            fingerprints[side] = createHash('sha256').update(JSON.stringify(result)).digest('hex');
+            counts = { ...model.counts, all: model.items.length, actions: model.actions.size, catalog: size,
+              statements: analysis.value.structure?.statements?.length ?? 0, sqlBytes: analysis.bytes, planBytes: plan?.bytes,
+              overlapItems: model.items.filter(item => item.related.some(edge => edge.type === 'overlap')).length };
+          }
+        }
       }
-      output.push({ label, counts, statistics: stats(performanceRows), samples: performanceRows });
+      for (const fingerprint of fingerprints) assert.equal(fingerprint, fingerprints[0], label);
+      const [samples, referenceSamples] = performanceRows;
+      output.push({ label, counts, fingerprint: fingerprints[0], statistics: stats(samples), samples,
+        reference: referenceSamples && { statistics: stats(referenceSamples), samples: referenceSamples } });
     }
     return output;
   } finally { await server.close(); }
@@ -266,15 +300,17 @@ try {
   const reportData = { chrome: stack.browser.version(), warmup, rounds, baseline };
   console.log('Performance samples started for Chrome', reportData.chrome, baseline ? 'baseline' : 'integrated');
   if (!fullOnly) {
-    reportData.model = baseline ? [] : await benchmarkModel(stack);
+    reportData.model = baseline || uiOnly ? [] : await benchmarkModel(stack);
     console.log('Model measurement complete');
-    reportData.ui = await inChrome(stack);
-    console.log('Large Chrome workload complete');
-    reportData.candidates = [await candidateInChrome(stack, 500), await candidateInChrome(stack, 1000)];
-    console.log('Candidate generation measurement complete');
     await writeFile(resultFile, JSON.stringify(reportData, null, 2));
+    if (!modelOnly) {
+      reportData.ui = await inChrome(stack);
+      console.log('Large Chrome workload complete');
+      reportData.candidates = [await candidateInChrome(stack, 500), await candidateInChrome(stack, 1000)];
+      console.log('Candidate generation measurement complete');
+    }
   }
-  if (!baseline) reportData.fullInput = await fullInputInChrome(stack);
+  if (!baseline && !modelOnly) reportData.fullInput = await fullInputInChrome(stack);
   await writeFile(resultFile, JSON.stringify(reportData, null, 2));
   console.log('Measurements written to', resultFile);
 } finally { await stack.stop(); }

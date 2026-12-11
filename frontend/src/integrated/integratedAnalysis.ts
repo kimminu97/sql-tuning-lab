@@ -237,7 +237,38 @@ export function integrateTuning(input: IntegratedInput, profile?: (phase: string
         const base = 'plan/' + statementOrdinal + '/' + (query?.planKey ?? '-') + '/' + candidate.key;
         const categories = new Set(candidate.diagnostics.map(validKinds));
         const preferred: ReviewKind = accessRow?.kind === 'lookup' ? 'lookup' : accessRow ? 'access' : categories.values().next().value ?? 'access';
-        if (op) categories.add(preferred);
+        const sharedFacts: Evidence[] = [];
+        const views = ['병목 후보', ...(accessRow ? ['인덱스 접근'] : []),
+          ...(candidate.diagnostics.some(row => row.ruleId === 'PLAN005') ? ['PLAN005'] : [])];
+        if (op) {
+          categories.add(preferred);
+          const ranked = ranks.get(candidate.key) ?? [];
+          for (const metric of metrics) {
+            const observation = candidate.observations?.[metric];
+            const value = observation?.value === undefined ? undefined : metricValue(observation.value);
+            const recorded = value ?? (metric === 'executions' ? safeNumber(op.actualExecutions ?? undefined) : undefined);
+            if (recorded === undefined) continue;
+            const rank = ranked.find(row => row.metric === metric)?.rank;
+            sharedFacts.push({ key: base + '/metric/' + metric, source: metric === 'estimate' ? 'estimate' : 'runtime',
+              scope, views, statement: statementKey, plan: query?.planKey, operator: op.operatorKey, metric,
+              unit: metricDefinitions[metric].unit, value: recorded, rank, navigation, description: op.category,
+              limitation: rank === undefined ? candidateHoldText(candidate, metric) ?? '이 지표의 검토 순위 범위 밖' : undefined });
+          }
+          for (const [name, value, unit] of [['반환 행', op.actualRows, '행'], ['읽은 행', op.actualRowsRead, '행'],
+            ['스캔 종료 횟수', op.actualEndOfScans, '회']] as const) {
+            const recorded = safeNumber(value ?? undefined);
+            if (recorded !== undefined) sharedFacts.push({ key: base + '/' + name, source: 'runtime', views: ['Showplan 작업자 집계'],
+              scope, statement: statementKey, plan: query?.planKey, operator: op.operatorKey, description: name,
+              value: recorded, unit, navigation });
+          }
+          for (const [workerIndex, worker] of (op.workerCounters ?? []).entries()) {
+            const value = safeNumber(worker.actualScans ?? undefined);
+            if (value !== undefined) sharedFacts.push({ key: base + '/scans/' + workerIndex, source: 'runtime',
+              views: ['Showplan 작업자 원본'], scope, statement: statementKey, plan: query?.planKey,
+              operator: op.operatorKey, description: '작업자 스캔 횟수 · 기록 ' + (workerIndex + 1),
+              value, unit: '회', navigation, limitation: '작업자별 원본 값입니다. 실행 또는 종료 횟수와 별도로 기록합니다.' });
+          }
+        }
         for (const kind of categories) {
           const diagnoses = candidate.diagnostics.filter(row => validKinds(row) === kind);
           const priority = diagnoses.some(hasExplicitWarning) ? 'warning' : candidate.group === 'runtime' ? 'runtime' :
@@ -253,36 +284,7 @@ export function integrateTuning(input: IntegratedInput, profile?: (phase: string
             normalized.add(key);
           }
           if (op) {
-            const ranked = ranks.get(candidate.key) ?? [];
-            const rows = metrics.flatMap(metric => {
-              const observation = candidate.observations?.[metric];
-              const value = observation?.value === undefined ? undefined : metricValue(observation.value);
-              const recorded = value ?? (metric === 'executions' ? safeNumber(op.actualExecutions ?? undefined) : undefined);
-              return recorded === undefined ? [] : [{ metric, unit: metricDefinitions[metric].unit, value: recorded,
-                rank: ranked.find(row => row.metric === metric)?.rank }];
-            });
-            const views = ['병목 후보', ...(accessRow ? ['인덱스 접근'] : []), ...(candidate.diagnostics.some(row => row.ruleId === 'PLAN005') ? ['PLAN005'] : [])];
-            for (const metric of rows) {
-              if (metric.value === undefined) continue;
-              const fact = { key: base + '/metric/' + metric.metric, source: metric.metric === 'estimate' ? 'estimate' as const : 'runtime' as const,
-                scope, views, statement: statementKey, plan: query?.planKey, operator: op.operatorKey, ...metric,
-                navigation, description: op.category, limitation: metric.rank === undefined ? candidateHoldText(candidate, metric.metric) ?? '이 지표의 검토 순위 범위 밖' : undefined };
-              refer(item, fact);
-            }
-            for (const [name, value, unit] of [['반환 행', op.actualRows, '행'], ['읽은 행', op.actualRowsRead, '행'],
-              ['스캔 종료 횟수', op.actualEndOfScans, '회']] as const) {
-              const recorded = safeNumber(value ?? undefined);
-              if (recorded !== undefined) refer(item, { key: base + '/' + name, source: 'runtime', views: ['Showplan 작업자 집계'],
-                scope, statement: statementKey, plan: query?.planKey, operator: op.operatorKey, description: name,
-                value: recorded, unit, navigation });
-            }
-            for (const [workerIndex, worker] of (op.workerCounters ?? []).entries()) {
-              const value = safeNumber(worker.actualScans ?? undefined);
-              if (value !== undefined) refer(item, { key: base + '/scans/' + workerIndex, source: 'runtime',
-                views: ['Showplan 작업자 원본'], scope, statement: statementKey, plan: query?.planKey,
-                operator: op.operatorKey, description: '작업자 스캔 횟수 · 기록 ' + (workerIndex + 1),
-                value, unit: '회', navigation, limitation: '작업자별 원본 값입니다. 실행 또는 종료 횟수와 별도로 기록합니다.' });
-            }
+            for (const fact of sharedFacts) refer(item, fact);
             if (accessRow?.evidence?.output && preferred === kind) refer(item, {
               key: base + '/output', source: 'index', views: ['인덱스 접근'], scope, statement: statementKey,
               plan: query?.planKey, operator: op.operatorKey, description: 'OutputList의 같은 개체 컬럼',

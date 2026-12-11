@@ -123,12 +123,13 @@ function chromeOptions() {
   return {};
 }
 
-export async function startStack({ environment = {} } = {}) {
+export async function startStack({ environment = {}, dist = process.env.SQL_TUNING_E2E_DIST ?? 'dist' } = {}) {
   const packagedExe = process.env.SQL_TUNING_E2E_WINDOWS_EXE;
+  const outDir = resolve(frontend, dist);
   const dll = process.env.SQL_TUNING_E2E_API_DLL || join(root, 'backend', 'SqlTuningLab.Api', 'bin', 'Debug', 'net10.0', 'SqlTuningLab.Api.dll');
   if (packagedExe && !existsSync(packagedExe))
     throw new Error('SQL_TUNING_E2E_WINDOWS_EXE must point to a published SQL Tuning Lab.exe.');
-  if (!packagedExe && (!existsSync(dll) || !existsSync(join(frontend, 'dist', 'index.html'))))
+  if (!packagedExe && (!existsSync(dll) || !existsSync(join(outDir, 'index.html'))))
     throw new Error('Build the .NET solution and frontend before running E2E. Check SQL_TUNING_E2E_API_DLL for a custom build.');
   const stopped = deferred();
   const env = { ...process.env, ASPNETCORE_ENVIRONMENT: 'Production',
@@ -171,6 +172,7 @@ export async function startStack({ environment = {} } = {}) {
     let url = address;
     if (!packagedExe) {
       ui = await preview({ root: frontend, configFile: join(frontend, 'vite.config.ts'), logLevel: 'error',
+        build: { outDir },
         preview: { host: '127.0.0.1', port: 0, strictPort: true, proxy: { '/api': address } } });
       url = 'http://127.0.0.1:' + ui.httpServer.address().port;
     }
@@ -182,9 +184,10 @@ export async function startStack({ environment = {} } = {}) {
   }
 }
 
-export async function withPage(stack, work, viewport = { width: 1440, height: 900 }) {
+export async function withPage(stack, work, viewport = { width: 1440, height: 900 }, instrumentation) {
   const context = await stack.browser.newContext({ acceptDownloads: true, viewport,
     permissions: ['clipboard-read', 'clipboard-write'] });
+  if (instrumentation) await context.addInitScript(instrumentation);
   await context.addInitScript(() => {
     const create = URL.createObjectURL.bind(URL);
     const revoke = URL.revokeObjectURL.bind(URL);

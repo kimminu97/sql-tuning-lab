@@ -55,7 +55,7 @@ WHERE (T.Id = @p OR @p IS NULL)
 | B1-07 | 스키마 크기와 화면 교체 · Suspected · P2 | 2,000객체 합성 요청은 약 1.39MB였으며 본문 처리 및 DTO 역직렬화가 검증·바인딩보다 큰 비용을 차지했다. 스키마 교체의 React·브라우저 비용은 이어서 분리한다. [13-B-8 계측](backend-performance-final-validation.md#스키마개선-sql과-인덱스) | 큰 스키마를 반복 교체할 때 모델 계산과 화면 표시 시간이 남아 있다. | 13-B-9 · 화면 단계 미분리 |
 | B1-08 | 이전 자료 참조 · Suspected · P2 | 검토 기록은 현재 분석·계획·스키마 객체 참조를 기준으로 비교하고, 자료가 바뀐 뒤 상태를 숨겨도 기록 자체를 즉시 제거하지 않는다. 다른 크기 계획·스키마를 바꾸면서 검토 키를 여럿 선택한 뒤 브라우저 힙의 retaining path, 횟수별 잔류량 및 프로젝트 복원 후 해제를 확인한다. [검토 기준 객체](../../frontend/src/integrated/integratedSummary.ts#L34) · [Map 갱신](../../frontend/src/integrated/IntegratedTuningPanel.tsx#L138) | 이전 API 결과가 세션에서 더 오래 유지될 가능성이 있다. 순수 추가 메모리와 장시간 증가량은 미측정이다. | 13-B-10 · 미완료 |
 | B1-09 | 실측과 계획 연결 상태 · Suspected · P1 | 13-B-4는 이전 연산자 참조를 B4-05에서 수정했다. 계획 연결 `stale`과 SSMS 회차 자체의 비교 여부를 별도로 검증했다. 종합 요약·보고서에서 범위가 사용자에게 충분히 명확한지는 후속 점검한다. [SSMS 검증](execution-plan-final-validation.md#ssms-연결과-출력) | 사용자 확인 SSMS 차이가 현재 계획의 성능 효과로 오인될 수 있다. 독립 SSMS 비교 유지 정책의 오류는 확인하지 않았다. | 13-B-7, 13-B-11 · 미완료 |
-| B7-05 | 종합 모델 계산 시간 · Suspected · P2 | 같은 고밀도 입력에서 최종 모델 중앙값이 20.25ms에서 39.78ms로 늘었다. 13-B-8에서 수신·파싱 기준을 확보했다. 계획 정규화·그룹화와 React 표시의 기여를 분리한다. [종합 기준](integrated-analysis-final-validation.md#성능-재현-및-13-b-8-인계) · [전송 기준](backend-performance-final-validation.md#전송직렬화와-비교표) | 검토 화면 최초 표시의 기여 단계를 대조한다. | 13-B-9 · 원인 미분리 |
+| B7-05 | 종합 모델 계산 시간 · Confirmed · P2 | 13-B-9 교차 실험에서 반복된 지표·Worker 근거를 한 번 구성해 PLAN 정규화·그룹화 중앙값을 19.99→13.75ms로 줄였다. 화면 단계는 별도 분포로 기록했다. [모델 측정](frontend-performance-final-validation.md#종합-모델과-관계) | 동일한 근거·행동·검토 관계를 유지했다. | 13-B-9 · 모델 개선 확인 |
 
 ## 측정으로 확인한 성능 항목
 
@@ -64,6 +64,8 @@ WHERE (T.Id = @p OR @p IS NULL)
 | B8-01 | 스키마 데이터 검증 · Confirmed · P2 | 문자와 Rune의 임시 열거 및 중복 순회를 줄였다. 2,000객체 검증의 회당 할당은 2,402,992→1,378,800바이트였다. 전체 평가 왕복의 변화 방향은 반복 실험마다 달랐다. [수정 전후](backend-performance-final-validation.md#최적화-판단) | 스키마를 받는 평가·생성 경로의 검증 비용을 줄이고 응답 해시를 보존했다. | 13-B-8 · 검증 완료 |
 | B8-02 | 대형 Showplan XML · Confirmed · P2 | 9.5MB 주석 합성 표본에서 파서가 약 114MB/회 할당했다. 500 RelOp 표본에서 XML 한도 검사와 DOM 두 구간의 기준 p50은 3.50/5.82ms였다. [Showplan 계측](backend-performance-final-validation.md#showplan비교) | 경계 입력에서 일시 메모리가 증가한다. XML 보안 한도와 출력 동일성을 보존해야 한다. | 후속 파싱 검토 · 한도 유지 |
 | B8-03 | 동일 객체 인덱스 요약 · Confirmed · P2 | 한 요청에서 기존 인덱스 구성을 객체별로 한 번 정규화했다. 후보 500개·기존 인덱스 500개에서 독립 API p50 142.43→86.38ms, 코어 회당 할당 약 326→145MB였다. [인덱스 계측](backend-performance-final-validation.md#스키마개선-sql과-인덱스) | 47개 응답 원문과 대상별 관계·요약 범위가 유지됐다. | 13-B-8 · 검증 완료 |
+| B9-01 | 실행계획 연산자 선택 · Confirmed · P2 | 선택 시 변경된 버튼에 렌더링을 집중하자 500노드 선택의 스크립트 p50이 11.33→3.57ms로 줄었다. 두 프레임까지 포함한 화면 시간은 비슷했다. [그래프 계측](frontend-performance-final-validation.md#실행계획-그래프) | 많은 연산자의 불필요한 React 작업을 줄였다. | 13-B-9 · 검증 완료 |
+| B9-02 | 대형 그래프 최초 표시 · Confirmed · P2 | 동일 연결선의 SVG 경로를 묶어 500노드 그래프 하위 DOM을 5,501→5,003개로 줄였다. 독립 실험의 500노드 최초 표시 시간에는 큰 변화가 없었다. [그래프 계측](frontend-performance-final-validation.md#실행계획-그래프) | 큰 계획의 주 스레드와 그리기 비용이 남는다. | 13-B-10 · 반복 열기와 이전 DOM 해제 측정 |
 
 ## 의도된 지원 제한
 
