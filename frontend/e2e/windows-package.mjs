@@ -42,6 +42,7 @@ before(async () => {
   app = await startStack({ environment: {
     ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: `http://0.0.0.0:${port}`,
     DOTNET_URLS: `http://0.0.0.0:${port}`, ASPNETCORE_HTTP_PORTS: String(port),
+    ASPNETCORE_HTTPS_PORTS: String(port), DOTNET_ENVIRONMENT: 'Development',
     ASPNETCORE_PREFERHOSTINGURLS: 'true', Kestrel__Endpoints__Configured__Url: `http://0.0.0.0:${port}`,
   } });
 });
@@ -56,7 +57,8 @@ test('01 loopback only, ignores hosting configuration, another instance has its 
   assert.notEqual(Number(address.port), occupied.address().port);
   const { stdout } = await run('netstat.exe', ['-ano', '-p', 'tcp'], { windowsHide: true, timeout: 5000 });
   const listeners = stdout.split(/\r?\n/).map(line => line.trim().split(/\s+/))
-    .filter(([protocol, , remote, , pid]) => protocol === 'TCP' && remote === '0.0.0.0:0' && pid === String(app.pid));
+    .filter(([protocol, , remote, , pid]) => protocol === 'TCP' &&
+      (remote === '0.0.0.0:0' || remote === '[::]:0') && pid === String(app.pid));
   assert.deepEqual(listeners.map(fields => fields[1]), [address.host]);
 
   const second = await startStack();
@@ -165,4 +167,16 @@ test('04 missing static files give actionable startup failure and no listener', 
     assert.match(basename(sandbox), /^sql-tuning-package-/);
     await rm(sandbox, { recursive: true, force: true });
   }
+});
+
+test('05 local API marks analysis and error responses as no-store', async () => {
+  const healthy = await send(app.url, analyzePath, { method: 'POST', headers: json, body: sample });
+  assert.equal(healthy.status, 200);
+  assert.equal(healthy.headers['cache-control'], 'no-store');
+  const invalid = await send(app.url, analyzePath, { method: 'POST', headers: json, body: '{}' });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.headers['cache-control'], 'no-store');
+  const page = await send(app.url, '/');
+  assert.equal(page.status, 200);
+  assert.equal(page.headers['x-frame-options'], 'DENY');
 });

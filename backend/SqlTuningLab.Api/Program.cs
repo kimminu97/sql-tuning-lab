@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using SqlTuningLab.Core;
 
 #if WINDOWS_LOCAL_PACKAGE
@@ -20,6 +21,11 @@ return 0;
 
 static void MapApi(WebApplication app)
 {
+    var analyzeInput = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+    {
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
     app.MapPost("/api/analyze", async (HttpRequest request, CancellationToken cancellationToken) =>
     {
         if (!request.HasJsonContentType())
@@ -28,11 +34,15 @@ static void MapApi(WebApplication app)
         AnalyzeRequest? input;
         try
         {
-            input = await request.ReadFromJsonAsync<AnalyzeRequest>(cancellationToken);
+            input = await request.ReadFromJsonAsync<AnalyzeRequest>(analyzeInput, cancellationToken);
         }
         catch (JsonException)
         {
             return Results.BadRequest(new { message = "요청 JSON 형식을 확인하세요." });
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Problem("지원하는 JSON 문자 인코딩을 사용하세요.", statusCode: 415);
         }
 
         if (string.IsNullOrWhiteSpace(input?.Sql))

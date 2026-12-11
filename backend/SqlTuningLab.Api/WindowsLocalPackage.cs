@@ -79,6 +79,7 @@ internal static class WindowsLocalPackage
 
         if (request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
         {
+            context.Response.Headers.CacheControl = "no-store";
             var hasOrigin = request.Headers.TryGetValue("Origin", out var origin);
             var hasFetchSite = request.Headers.TryGetValue("Sec-Fetch-Site", out var fetchSite);
             if (HttpMethods.IsOptions(request.Method) ||

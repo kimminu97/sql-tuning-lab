@@ -26,6 +26,7 @@ import { analyze, compare, endpoint, enterSql, finding, fixture, graph, holdResp
 import { checkReport, checkProject, checkProjectBoundaries, checkProjectRace } from './project-workflow.mjs';
 import { measureLargePlan, spatialCheck } from './scale.mjs';
 import { replacementNotice, reportRecovery, reviewKeyboard, workspaceStart } from './workspace-ux-workflow.mjs';
+import { privacyWorkflow } from './privacy-workflow.mjs';
 
 let stack;
 before(async () => {
@@ -381,6 +382,8 @@ e2e('80 workspace navigation, Monaco keyboard exit and 360px SQL analysis', work
 e2e('81 review detail focus, return to row and active filter disclosure', reviewKeyboard, { width: 360, height: 800 });
 e2e('82 report download failure, retry and project save focus', reportRecovery);
 e2e('83 replacement feedback, canceled picker and retained SQL', replacementNotice, { width: 360, height: 800 });
+e2e('84 source markers stay out of browser storage and default exports', (page, context) =>
+  privacyWorkflow(page, context, stack.apiLog));
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

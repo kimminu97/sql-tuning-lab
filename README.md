@@ -12,7 +12,7 @@ Windows x64 패키지에 .NET 런타임과 프런트엔드가 포함됩니다. �
 
 ### Windows 패키지 빌드
 
-.NET 10 SDK와 Node.js/npm을 준비한 뒤 프로젝트 루트의 PowerShell에서 실행합니다.
+최신 보안 패치가 포함된 .NET 10 SDK와 Node.js/npm을 준비한 뒤 프로젝트 루트의 PowerShell에서 실행합니다. 패키지를 배포하기 전에 EXE에 포함된 .NET·ASP.NET Core 런타임 버전을 확인합니다. [런타임 확인과 보안 검증](docs/phase13/security-final-validation.md#의존성과-배포-자료)
 
 ```powershell
 .\scripts\build-windows.ps1 -Zip
@@ -198,6 +198,8 @@ Impact는 XML 그룹의 컴파일 추정치입니다. 초안의 Key 순서는 Eq
 3. 메모와 실측값이 복원되면 SQL을 다시 입력해 분석하고 실행계획을 다시 업로드합니다. 이전 분석 요약은 **저장된 프로젝트 기록**으로 표시됩니다. 새 분석과 실측값의 관계는 **현재 분석 자료와 연결 확인**에서 지정합니다.
 
 파일 크기 한도는 128 KiB이며 SQL·실행계획·SSMS 원문은 저장 대상에서 제외됩니다. 기존 V1을 불러올 수 있고, 사용자 확인 SSMS 집계를 포함한 파일은 V2로 저장합니다. 불러온 사례에서도 Markdown과 HTML을 다시 내려받을 수 있습니다. [프로젝트 V1 포맷](docs/phase7/local-project-design.md) · [SSMS 집계 V2 포맷](docs/phase9/ssms-statistics-analysis-design.md#보고서와-프로젝트-저장)
+
+Windows 앱은 로컬 컴퓨터의 `127.0.0.1`에서 자료를 분석합니다. 프로젝트 JSON과 보고서를 공유하기 전에 직접 작성한 제목·메모·실측 설명을 확인하세요. **복사**로 클립보드에 넣은 SQL은 운영체제의 클립보드 기록과 동기화 설정에 따릅니다. [로컬 보안과 민감정보 보호](docs/phase13/security-final-validation.md)
 
 ## Windows에서 검증
 

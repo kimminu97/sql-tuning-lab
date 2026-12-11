@@ -1,10 +1,17 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using SqlTuningLab.Core.ExecutionPlans;
 
 internal static class IndexDraftEndpoint
 {
     private const int MaxRequest = 1024 * 1024;
-    private static readonly JsonSerializerOptions InputOptions = new(JsonSerializerDefaults.Web) { MaxDepth = 10 };
+    private static readonly JsonSerializerOptions InputOptions = new(JsonSerializerDefaults.Web)
+    {
+        MaxDepth = 10,
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        NumberHandling = JsonNumberHandling.Strict
+    };
 
     public static async Task<IResult> Generate(HttpRequest request, CancellationToken token)
     {

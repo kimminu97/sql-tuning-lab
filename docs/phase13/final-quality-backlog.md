@@ -71,6 +71,18 @@ WHERE (T.Id = @p OR @p IS NULL)
 | B9-01 | 실행계획 연산자 선택 · Confirmed · P2 | 선택 시 변경된 버튼에 렌더링을 집중하자 500노드 선택의 스크립트 p50이 11.33→3.57ms로 줄었다. 두 프레임까지 포함한 화면 시간은 비슷했다. [그래프 계측](frontend-performance-final-validation.md#실행계획-그래프) | 많은 연산자의 불필요한 React 작업을 줄였다. | 13-B-9 · 검증 완료 |
 | B9-02 | 대형 그래프 최초 표시 · Confirmed · P2 | 동일 연결선의 SVG 경로를 묶어 500노드 그래프 하위 DOM을 5,501→5,003개로 줄였다. 13-B-11의 반복 열기에서는 DOM 5,003개, 기준 211.71ms와 수정 237.22ms를 관측했다. [최초 표시](frontend-performance-final-validation.md#실행계획-그래프) · [반복 계측](ui-ux-final-validation.md#성능-및-메모리-회귀) | 큰 계획의 주 스레드와 그리기 비용이 남는다. | 반복 열기와 해제 측정 완료 · 최초 표시 비용 미완료 |
 
+## 13-B-12 로컬 보안 및 입력 보호
+
+| ID | 영역 · 상태 · 중요도 | 확인 결과 | 후속 단계 · 완료 |
+| --- | --- | --- | --- |
+| B12-01 | 제품 API 캐시 · Confirmed · P2 | 응답 캐시 금지 헤더가 없었다. 성공과 오류에 `Cache-Control: no-store`를 설정했다. | 13-B-12 · 수정 |
+| B12-02 | 다운로드 자원 · Confirmed · P2 | 링크 준비 실패로 Object URL 해제가 누락될 수 있었다. 실패 경로까지 정리 범위를 넓혔다. | 13-B-12 · 수정 |
+| B12-03 | 입력 JSON 계약 · Confirmed · P2 | SQL 분석과 레거시 인덱스 입력의 중복·지원하지 않는 속성을 거부하고 미지원 인코딩의 오류를 정리했다. | 13-B-12 · 수정 |
+| B12-04 | DDL 끝 공백 · Confirmed · P2 | 제품 포맷 내 DDL이 끝 공백으로 999,999자일 때 30초 내 응답하지 않았다. 원래 크기를 먼저 검사하고 파서에 전달하는 마지막 공백·탭만 줄였다. 같은 입력이 21ms, 정확히 100만 자가 28ms에 응답했다. | 13-B-12 · 수정 |
+| B12-05 | 최종 패키지 런타임 · NotVerified · P0 | 로컬 격리 환경의 .NET·ASP.NET Core 10.0.16과 SDK 10.0.405를 검증했다. self-contained 배포본에 포함될 실제 버전과 ZIP 구성을 확인한다. | 13-B-14 · 대기 |
+
+[보안 검증 및 결함별 회귀](security-final-validation.md)
+
 ## 의도된 지원 제한
 
 | ID | 영역 · 상태 · 중요도 | 범위와 확인할 경계 | 영향 | 후속 단계 · 완료 |
@@ -87,7 +99,7 @@ WHERE (T.Id = @p OR @p IS NULL)
 | ID | 영역 · 상태 · 중요도 | 확인 방법 | 예상 영향 | 후속 단계 · 완료 |
 | --- | --- | --- | --- | --- |
 | B1-14 | 개선 SQL의 실제 의미 · NotVerified · P0 | 13-B-3은 기존 54개와 신규 127개 Golden 및 63개 제한 모델을 검증했다. 실제 SQL Server에서 값·결과 집합·형변환 오류·코드페이지·식별자 Collation·SET 세션 옵션·SQL011 후속 실행 문맥은 미검증이다. [의미 검증 범위](rewrite-safety-final-validation.md#독립-논리-모델과-실제-환경-한계) | 조건 확인 없이 채택하면 결과 행·오류·변환 동작이 바뀔 수 있다. 알려진 생성 차단 결함은 B3-01~03에 기록했다. | 13-B-5 오프라인 바인딩, 실제 DB는 별도 승인된 검증 · 미완료 |
-| B1-15 | 최종 로컬 보안 · NotVerified · P0 | 패키지의 요청 수락 범위, XML·JSON 자원 제한, 서버 차단, 출력·로그·다운로드를 합성 표식으로 함께 재검증한다. 이번에는 진입점 정적 검토와 기존 집중 회귀를 확인했다. [로컬 호스트](../../backend/SqlTuningLab.Api/WindowsLocalPackage.cs#L68) · [Showplan 읽기](../../backend/SqlTuningLab.Core/ExecutionPlans/ShowplanParser.cs#L9) · [결과 내보내기](../../frontend/src/report/reportExport.ts) | 사용자 원문의 공개와 안전 정책 회귀를 예방하는 검증이다. 현재 침해나 유출은 관측하지 않았다. | 13-B-12, 13-B-13 · 미완료 |
+| B1-15 | 최종 로컬 보안 · NotVerified · P0 | Windows 제품 호스트의 접근, 입력 경계, 생성 차단, 출력·로그·저장소를 합성 자료로 확인했다. 최종 회귀와 self-contained EXE 재검증이 남았다. [최종 보안 검증](security-final-validation.md) | 최종 산출물에서 같은 로컬 접근과 원문 보호 정책을 확인해야 한다. | 13-B-12 제품 호스트 검증 완료 · 13-B-13, 13-B-14 대기 |
 | B1-17 | 최종 회귀와 패키지 · NotVerified · P2 | 기준점의 전체 xUnit·Vitest·Chrome·Windows 회귀, 새 EXE 빌드, 한글·공백 경로와 포트 해제를 같은 조건에서 다시 검증한다. [검증 명령](../../README.md#자동-chrome-e2e) · [Windows 빌드](../../scripts/build-windows.ps1) | 13-B-1의 집중 검증 결과는 전체 회귀나 새 배포본에 대한 보증 범위를 갖지 않는다. | 13-B-13, 13-B-14 · 미완료 |
 | B4-07 | SQL Server 2025 XSD 및 운영 수집 · NotVerified · P1 | 공식 목록은 2022 RTM까지 확인했다. 실제 엔진의 17.x 수집 조건, 전체 속성, SSMS와의 직접 대조는 미검증이다. [버전과 표본](execution-plan-final-validation.md#공식-스키마와-런타임-정의) | 공개·합성 표본 결과를 17.x 전체나 운영 병목 개선으로 일반화할 수 없다. | 공식 스키마 또는 별도 검증 자료 확보 시 · 미완료 |
 | B5-07 | 실제 카탈로그·Collation · NotVerified · P1 | 카탈로그 추출 SQL은 읽기 전용 AST와 합성 JSON으로 대조했다. 서버 버전·권한별 출력, 대용량 SSMS 저장 및 Collation의 실제 식별자 해석은 미검증이다. [카탈로그 검증](schema-analysis-final-validation.md#메타데이터-추출과-환경-범위) | 불완전한 자료를 운영 DB의 전체 정의로 해석할 수 없다. | 별도 승인된 실제 환경 검증 · 미완료 |
@@ -97,7 +109,7 @@ WHERE (T.Id = @p OR @p IS NULL)
 - **정적 SQL 및 생성** · 규칙 방문자, 구문 오류 진입점, 후보 범위 재탐색, 스키마 바인딩·NULL 확장, 차단 및 생성 후 AST 확인을 살폈다. 집중 회귀에서 기존 차단의 실패를 관측하지 않았다. SQL 전체의 의미 동등성은 미검증이다. [SQL 분석기](../../backend/SqlTuningLab.Core/SqlAnalyzer.cs) · [후보 요청](../../backend/SqlTuningLab.Api/RewriteEndpoint.cs) · [전제조건 평가](../../backend/SqlTuningLab.Core/Schema/SchemaEvaluation.cs)
 - **계획·인덱스·프로시저** · Showplan 읽기, 계획·연산자별 경고, 메타데이터 대조, Key·INCLUDE 분류, 프로시저 문장·범위 방문과 기존 독립 표본을 확인했다. 이 범위에서 추가 결함을 재현하지 않았다. [계획 진단](../../backend/SqlTuningLab.Core/ExecutionPlans/PlanDiagnostics.cs) · [인덱스 모델](../../frontend/src/indexAnalysis.ts) · [프로시저 분석기](../../backend/SqlTuningLab.Core/Structure/ProcedureStructureAnalyzer.cs)
 - **상태·보고서** · SQL·스키마·계획 교체와 지연 응답의 취소 또는 범위 검사, 프로젝트 스냅샷 검증, 종합 사용자 진행과 관계 행을 확인했다. 발견한 결함은 B1-01~03에 기록했다. [App 상태](../../frontend/src/App.tsx) · [프로젝트 검증](../../frontend/src/project/localProject.ts)
-- **보안** · API 등록과 Win32 호스트에서는 분석·비교·초안 생성 경로를 확인했다. 확인한 코드에서 원격 DB 연결·SQL 실행 경로와 외부 분석 API 호출을 찾지 못했다. 명시된 XML·JSON·프로젝트 제한, 로컬 상대 API 및 결과 요약을 확인했다. [API 등록](../../backend/SqlTuningLab.Api/Program.cs) · [JSON 스키마 입력](../../backend/SqlTuningLab.Core/Schema/SchemaInput.cs) · [종합 보고서 집계](../../frontend/src/integrated/integratedSummary.ts#L125)
+- **보안** · API 12개 경로와 제품 호스트, 의존성, SQL·Showplan·스키마 입력 및 브라우저·파일의 원문 보호를 검증했다. 패치된 격리 런타임의 결과와 최종 패키지 검증 범위를 기록했다. [최종 보안 검증](security-final-validation.md)
 - **성능** · 대량 진단·종합 페이지와 그래프 제한, 캐시·필터·정렬, 요청 모델, Monaco와 다운로드 정리 경로를 살폈다. 이번 단계의 Windows 종료 프로브는 환경 조사이며 성능 기준선에 합산하지 않았다. [품질 검증 계획 및 기준선](final-quality-validation-plan.md#phase-13-a-성능-기준)
 
 재현에 사용한 SQL과 계획은 합성 자료다. 원본 업무 SQL, DB 접속 및 운영 성능은 이번 조사 범위에 없다.

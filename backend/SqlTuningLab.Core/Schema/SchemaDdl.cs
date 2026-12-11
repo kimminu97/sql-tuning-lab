@@ -8,7 +8,10 @@ internal static class SchemaDdl
     {
         if (text.Length > SchemaInput.MaxDdlChars) throw new SchemaInputException("size");
         var parser = new TSql160Parser(initialQuotedIdentifiers: true);
-        using var reader = new StringReader(text);
+        // ScriptDom can spend substantial time consuming one large trailing whitespace token.
+        // Retain newlines and use the original text for all extracted fragments.
+        var parseLength = text.AsSpan().TrimEnd(" \t").Length;
+        using var reader = new StringReader(text[..parseLength]);
         var tokens = parser.GetTokenStream(reader, out var errors);
         if (errors.Count != 0) throw new SchemaInputException("ddl-syntax", errors[0].Line, errors[0].Column);
         var depth = 0;
