@@ -10,6 +10,12 @@
 .intro { margin-bottom: 2rem; }
 .intro h1 { font-size: clamp(1.8rem, 4vw, 2.7rem); font-weight: 720; letter-spacing: -.04em; }
 .intro p { color: #b3c0cf; margin-top: .4rem; }
+.intro .intro-note, .editor-help { font-size: .875rem; }
+.workspace-links { display: flex; flex-wrap: wrap; gap: .45rem .85rem; margin-top: .85rem; }
+.workspace-links a { color: #a9eadb; text-underline-offset: .19em; text-decoration: underline; padding: .2rem 0; }
+.workspace-links a:focus-visible, [id$="-heading"]:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
+.editor-help { padding: .55rem 1.1rem; color: #b3c0cf; border-top: 1px solid #344253; }
+.editor-help kbd { color: #f0f4f8; }
 .workspace { align-items: start; }
 .panel { border: 1px solid #344253; border-radius: .8rem; background: #19222d; overflow: hidden; }
 .panel-header {
@@ -235,6 +241,7 @@ button:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
 .report-link .report-actions { margin-top: .5rem; }
 .report-preview-region, .report-preview { min-width: 0; }
 .report-preview-region { display: grid; gap: .75rem; }
+.report-preview-region:focus-visible { outline: 2px solid #b4f3e3; outline-offset: 3px; }
 .report-preview-region h3 { font-size: 1.05rem; font-weight: 700; }
 .report-preview { border: 1px solid #405266; border-radius: .55rem; padding: .8rem; background: #141e28; }
 .report-preview h4 { font-size: 1.25rem; font-weight: 700; }

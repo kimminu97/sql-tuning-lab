@@ -24,11 +24,15 @@ export function LocalProjectControls({ project, draft, authoredAt, snapshot, enr
   const needsConfirmation = !!(project || hasSessionWork || dirty || lastDownload);
   const picker = useRef<HTMLInputElement>(null);
   const openPicker = useRef<HTMLButtonElement>(null);
+  const saveToggle = useRef<HTMLButtonElement>(null);
   const keepProject = useRef<HTMLButtonElement>(null);
   const identity = useRef<ProjectIdentity | null>(project);
   const generation = useRef(0);
 
-  useEffect(() => () => { generation.current++; }, []);
+  useEffect(() => {
+    if (project) openPicker.current?.focus();
+    return () => { generation.current++; };
+  }, [project]);
   useEffect(() => {
     if (!candidate) return;
     if (needsConfirmation) keepProject.current?.focus();
@@ -51,6 +55,11 @@ export function LocalProjectControls({ project, draft, authoredAt, snapshot, enr
     }
   }
 
+  function cancelOpen() {
+    setCandidate(null);
+    openPicker.current?.focus();
+  }
+
   function save() {
     if (review !== signature || invalid) return;
     setError('');
@@ -65,6 +74,7 @@ export function LocalProjectControls({ project, draft, authoredAt, snapshot, enr
       setBaseline(signature);
       setReview(null);
       setShowSave(false);
+      saveToggle.current?.focus();
     } catch (error) {
       setError(error instanceof ProjectError ? error.message : '프로젝트 다운로드를 준비하지 못했습니다.');
     }
@@ -79,7 +89,7 @@ export function LocalProjectControls({ project, draft, authoredAt, snapshot, enr
         {dirty && ' · 저장하지 않은 변경사항'}
       </p>
       <div className="report-actions">
-        <button type="button" aria-expanded={showSave}
+        <button type="button" aria-expanded={showSave} ref={saveToggle}
           onClick={() => { setShowSave(value => !value); setReview(null); setError(''); }}>프로젝트 저장</button>
         <button ref={openPicker} type="button" onClick={() => picker.current?.click()}>프로젝트 불러오기</button>
         <input ref={picker} type="file" hidden accept=".sqltuning.json" aria-label="프로젝트 JSON 파일"
@@ -91,6 +101,7 @@ export function LocalProjectControls({ project, draft, authoredAt, snapshot, enr
       </div>
       {showSave && <section className="project-save" aria-label="프로젝트 저장 확인">
         <p>제목, 분석 목적, 별도 메모, 실측 수치와 측정 조건을 저장합니다. 아래에서 자유 입력을 확인하세요.</p>
+        <p>SQL·Showplan·스키마 원문은 저장되지 않습니다. 다시 분석하려면 원자료를 입력하세요.</p>
         {draft.ssms && <p>선택한 SSMS 집계 수치, 출처, 조건과 회차 선택 상태를 포함합니다.</p>}
         <ul className="project-notes">
           {[draft.purpose, draft.memo, draft.measurements.method, draft.measurements.context, draft.measurements.serverVersion,
@@ -115,14 +126,14 @@ export function LocalProjectControls({ project, draft, authoredAt, snapshot, enr
       </section>}
       {reading && <p role="status">프로젝트 파일을 검증하고 있습니다.</p>}
       {error && <p role="alert" className="error">{error}</p>}
-      {candidate && needsConfirmation && <section className="project-replace" aria-label="프로젝트 교체 확인">
+      {candidate && needsConfirmation && <section className="project-replace" aria-label="프로젝트 교체 확인"
+        onKeyDown={event => {
+          if (event.key === 'Escape') { event.preventDefault(); cancelOpen(); }
+        }}>
         <p><strong>{candidate.projectTitle}</strong> 프로젝트로 교체하면 현재 편집·분석 세션이 닫힙니다.</p>
         <div className="report-actions">
           <button type="button" onClick={() => onOpen(candidate)}>프로젝트 교체</button>
-          <button ref={keepProject} type="button" onClick={() => {
-            setCandidate(null);
-            openPicker.current?.focus();
-          }}>불러오기 취소</button>
+          <button ref={keepProject} type="button" onClick={cancelOpen}>불러오기 취소</button>
         </div>
       </section>}
     </section>

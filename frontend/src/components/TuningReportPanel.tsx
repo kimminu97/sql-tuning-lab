@@ -1,5 +1,5 @@
 
-import { cloneElement, useCallback, useId, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
+import { cloneElement, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { buildReport, linkLabels, measurementLink, type ReportDocument, type ReportSources, type ReportSsms } from '../report/reportDocument';
 import { downloadReport } from '../report/reportExport';
 import { conditionKeys, conditionLabels, emptyMeasurements, evaluateMeasurements, metricLabels, statuses,
@@ -118,6 +118,7 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
     });
   }, [correlation, links]);
   const [open, setOpen] = useState(false);
+  const previewRegion = useRef<HTMLElement>(null);
   const [integratedOpen, openIntegrated] = useState(false);
   const [progress, setProgress] = useState<ProgressMap>(() => new Map());
   const { rows: currentIndexReviews, indexAssessment } = useIndexReviews(plan, integratedInput?.schemaScope);
@@ -132,6 +133,7 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
   const integratedReport = useMemo(() => integrated && open && (integrated.items.length || input.schema) ?
     integratedReportBlocks(integrated, summarizeIntegrated(integrated, progress)) : undefined, [integrated, open, input.schema, progress]);
   const [reviewed, setReviewed] = useState<ReportDocument | null>(null);
+  const [downloadStatus, setDownloadStatus] = useState<{ error: boolean; text: string }>();
   const association = project && !linkedScope ? 'reconnect' : measurementLink(scope, linkedScope);
   const ssmsAssociation = ssmsRestored && !ssmsScope ? 'reconnect' : measurementLink(scope, ssmsScope);
   const representative = useMemo<ReportSsms | undefined>(() => ssms ?
@@ -158,6 +160,20 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
   [open, title, purpose, memo, authoredAt, analysis, plan, comparison, sqlPlanLinks, rewriteSummary, schemaSummary, project, past, needsSources, measurements, observed, association, representative,
     exportCorrelation, integratedReport]);
   const ready = reviewed === report && !observed.invalid;
+  useLayoutEffect(() => {
+    if (open) previewRegion.current?.focus();
+  }, [open]);
+
+  function requestDownload(format: 'md' | 'html') {
+    if (!report || !ready) return;
+    const label = format === 'md' ? 'Markdown' : 'HTML';
+    try {
+      downloadReport(report, format);
+      setDownloadStatus({ error: false, text: label + ' 다운로드를 요청했습니다.' });
+    } catch {
+      setDownloadStatus({ error: true, text: label + ' 다운로드를 준비하지 못했습니다. 다시 시도하세요.' });
+    }
+  }
 
   function setField<K extends keyof Measurements>(key: K, value: Measurements[K]) {
     setMeasurements(previous => ({ ...previous, [key]: value }));
@@ -187,7 +203,7 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
     {controls && <IntegratedTuningPanel model={integrated} active={integratedOpen} toggle={openIntegrated} progress={progress}
       setProgress={setProgress} controls={controls} history={past?.integrated} />}
     <section className="panel tuning-report" aria-labelledby="tuning-report-heading">
-      <header className="panel-header"><h2 id="tuning-report-heading">튜닝 보고서</h2></header>
+      <header className="panel-header"><h2 id="tuning-report-heading" tabIndex={-1}>튜닝 보고서</h2></header>
       <div className="analysis-body report-body">
         <div className="report-field-grid">
           <Field label="분석 사례 제목"><input value={title} onChange={e => setTitle(e.target.value)} maxLength={200} /></Field>
@@ -313,22 +329,24 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
         </div>}
         <div className="report-actions">
           <button type="button" className="analyze" aria-controls="report-preview" aria-expanded={open}
-            onClick={() => { setOpen(value => !value); setReviewed(null); }}>{open ? '미리보기 닫기' : '보고서 미리보기'}</button>
+            onClick={() => { setOpen(value => !value); setReviewed(null); setDownloadStatus(undefined); }}>{open ? '미리보기 닫기' : '보고서 미리보기'}</button>
         </div>
-        {report && <section id="report-preview" className="report-preview-region" aria-label="보고서 미리보기">
+        {report && <section id="report-preview" className="report-preview-region" aria-label="보고서 미리보기" tabIndex={-1} ref={previewRegion}>
           <h3>보고서 미리보기</h3>
           <Preview report={report} />
           <p>메모와 측정 설명을 확인한 후 로컬 파일로 내려받을 수 있습니다.</p>
           <label className="report-review">
             <input type="checkbox" checked={reviewed === report} disabled={observed.invalid}
-              onChange={event => setReviewed(event.target.checked ? report : null)} />
+              onChange={event => { setReviewed(event.target.checked ? report : null); setDownloadStatus(undefined); }} />
             미리보기에서 메모와 측정 정보의 민감정보를 확인했습니다.
           </label>
           {observed.invalid && <p className="error">잘못된 숫자 입력을 수정한 뒤 내보내세요.</p>}
           <div className="report-actions">
-            <button type="button" disabled={!ready} onClick={() => downloadReport(report, 'md')}>Markdown 다운로드</button>
-            <button type="button" disabled={!ready} onClick={() => downloadReport(report, 'html')}>HTML 다운로드</button>
+            <button type="button" disabled={!ready} onClick={() => requestDownload('md')}>Markdown 다운로드</button>
+            <button type="button" disabled={!ready} onClick={() => requestDownload('html')}>HTML 다운로드</button>
           </div>
+          {ready && downloadStatus && <p role={downloadStatus.error ? 'alert' : 'status'}
+            className={downloadStatus.error ? 'error' : undefined}>{downloadStatus.text}</p>}
         </section>}
       </div>
     </section>

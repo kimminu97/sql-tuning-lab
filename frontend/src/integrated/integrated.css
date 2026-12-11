@@ -2,6 +2,8 @@
 .integrated-panel > summary { cursor: pointer; font-size: 1.125rem; font-weight: 650; padding: 1rem 1.25rem; }
 .integrated-body { display: grid; gap: .75rem; padding: 0 1rem 1rem; min-width: 0; overflow-wrap: anywhere; }
 .integrated-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .55rem; }
+.integrated-advanced > summary { width: fit-content; cursor: pointer; color: #a9eadb; }
+.integrated-advanced[open] > div { margin-top: .55rem; }
 .integrated-filters label, .integrated-detail > label { display: grid; gap: .25rem; min-width: 0; }
 .integrated-filters select, .integrated-detail select { min-width: 0; width: 100%; padding: .35rem; border: 1px solid #657a90; border-radius: .35rem; background: #101922; color: #f0f4f8; }
 .integrated-items { display: grid; gap: .35rem; list-style: none; padding: 0; }

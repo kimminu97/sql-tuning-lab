@@ -258,7 +258,7 @@ export function ExecutionPlanPanel({ onUpload, navigation, reviewed, onReview, l
           if (file) void selectFile(file);
         }} />
         <p role="status">{status}</p>
-        {error && <p role="alert" className="error">{error}</p>}
+        {error && <p role="alert" className="error">{error} 현재 표시할 단일 계획이 없습니다. 실행계획 파일을 다시 선택하세요.</p>}
         {result && <PlanSummary result={result} navigation={navigation} reviewed={reviewed} onReview={onReview}
           linkedDiagnostics={linkedDiagnostics} />}
       </div>

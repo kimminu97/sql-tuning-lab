@@ -25,6 +25,7 @@ import { analyze, compare, endpoint, enterSql, finding, fixture, graph, holdResp
   runSql, single, startStack, uploadPair, uploadPlan, withPage } from './support.mjs';
 import { checkReport, checkProject, checkProjectBoundaries, checkProjectRace } from './project-workflow.mjs';
 import { measureLargePlan, spatialCheck } from './scale.mjs';
+import { replacementNotice, reportRecovery, reviewKeyboard, workspaceStart } from './workspace-ux-workflow.mjs';
 
 let stack;
 before(async () => {
@@ -376,6 +377,10 @@ e2e('76 integrated relationship navigation retains two edits with one button', i
 e2e('77 integrated synthetic overlap budget reaches the report', integratedOverlapLimitFinal);
 e2e('78 integrated SQL failure and stale response preserve plan evidence', integratedSqlFailureFinal);
 e2e('79 automatic link restored after a closed-panel manual override requires fresh review', integratedAutomaticLinkFinal);
+e2e('80 workspace navigation, Monaco keyboard exit and 360px SQL analysis', workspaceStart, { width: 360, height: 800 });
+e2e('81 review detail focus, return to row and active filter disclosure', reviewKeyboard, { width: 360, height: 800 });
+e2e('82 report download failure, retry and project save focus', reportRecovery);
+e2e('83 replacement feedback, canceled picker and retained SQL', replacementNotice, { width: 360, height: 800 });
 
 test('13 optional Microsoft public Showplan capture', { timeout: 45_000, skip: !process.env.SQL_TUNING_E2E_PUBLIC_PLAN },
   () => withPage(stack, async page => {

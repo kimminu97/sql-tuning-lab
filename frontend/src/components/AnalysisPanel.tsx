@@ -20,7 +20,7 @@ export const AnalysisPanel = memo(function AnalysisPanel({ state, onSelect, onCl
   return (
     <section className="panel" aria-labelledby="analysis-heading" aria-busy={state.kind === 'loading'}>
       <header className="panel-header">
-        <h2 id="analysis-heading">분석 결과</h2>
+        <h2 id="analysis-heading" tabIndex={-1}>분석 결과</h2>
         {result?.parseSucceeded && <span className="count">검토 항목 {result.findings.length}개</span>}
       </header>
       <div className="analysis-body">

@@ -318,7 +318,16 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     <main className="mx-auto max-w-[1440px] px-5 py-8 md:px-10 md:py-12">
       <header className="intro">
         <h1>SQL Tuning Lab</h1>
-        <p>T-SQL 정적 분석 · DB 연결 및 SQL 실행 없이 구문을 검사합니다.</p>
+        <p>SQL Server용 T-SQL 분석 도구입니다. SQL만 붙여넣어 분석을 시작하세요. 실행계획과 스키마는 필요할 때 추가할 수 있습니다.</p>
+        <p className="intro-note">DB 연결이나 SQL 실행 없이 검토용 초안을 제공합니다. 성능은 동일한 조건에서 별도로 측정하세요.</p>
+        <nav className="workspace-links" aria-label="작업 영역">
+          <a href="#analysis-heading">SQL 결과</a>
+          <a href="#plan-heading">실행계획</a>
+          <a href="#schema-heading">오프라인 스키마</a>
+          <a href="#comparison-heading">전후 비교</a>
+          <a href="#integrated-heading">종합 검토</a>
+          <a href="#tuning-report-heading">보고서·프로젝트</a>
+        </nav>
       </header>
       <div className="workspace grid gap-5 lg:grid-cols-[1.25fr_1fr]">
         <section className="panel min-w-0" aria-labelledby="editor-heading">
@@ -330,6 +339,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
             </button>
           </header>
           <SqlEditor initialSql={startingSql} onChange={changeSql} editorRef={editor} />
+          <p className="editor-help">키보드로 편집기 밖으로 이동하려면 <kbd>Ctrl+M</kbd>을 누른 뒤 <kbd>Tab</kbd>을 누르세요.</p>
         </section>
         <AnalysisPanel state={state} onSelect={selectFinding} onClear={clearFinding}
           renderLink={session || analysis?.structure ? renderLink : undefined} generateRewrite={requestRewrite} rewriteSummary={rewriteSummary} />

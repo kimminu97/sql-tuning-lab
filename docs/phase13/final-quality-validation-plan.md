@@ -92,7 +92,7 @@ npm run test -- src/integrated/integratedAnalysis.test.ts src/rewriteCandidates.
 | 13-B-8 백엔드·전송 | 같은 Release 조건에서 루프백 47개 응답 원문을 대조했다. 2,000객체 검증은 1.523→0.632ms였고, 동일 객체 인덱스 요약의 독립 API 비교는 142.43→86.38ms였다. SQL·XML·직렬화 및 Chrome 수신 비용을 분리 기록했다. [백엔드·전송 검증](backend-performance-final-validation.md) |
 | 13-B-9 프런트엔드 렌더링 | 고밀도 종합 모델 교차 중앙값 23.94→19.73ms. 실행계획의 선택 렌더링을 줄이고 동일한 연결 경로를 유지하며 SVG DOM을 줄였다. 목록·Monaco·스키마의 수신 이후 단계를 별도로 기록했다. [프런트엔드 계측](frontend-performance-final-validation.md) |
 | 13-B-10 메모리·반복 사용 | Chrome 혼합 업무 자연 30회·진단 GC 50회, 대형 입력 30회, 로컬 API 각 50회를 사용했다. 이전 검토·평가 상태의 참조를 수정하고 세 재현에서 교체 자료의 회수를 확인했다. 제품 수명과 Chrome 진단 도구의 DOM 보유 경로를 기록했다. [메모리·안정성 검증](memory-stability-final-validation.md) |
-| 13-B-11 UI·UX·접근성 | 키보드 이동·포커스·리더 상태, 모바일 표, 장문 개체 및 오류 메시지를 점검한다. |
+| 13-B-11 UI·UX·접근성 | 기준·수정 Release에서 업무 흐름과 320~1920px, 실제 Chrome 확대 125~200%를 비교했다. 작업 링크·종합 필터 및 초점·다운로드 복구·자료 교체 안내를 수정하고 신규 Chrome 4개를 통과했다. [화면과 업무 흐름 검증](ui-ux-final-validation.md) |
 | 13-B-12 보안 | 요청 경계, XML·JSON 자원 제한과 차단, 출력·로그·클립보드에서 합성 민감 표식 노출을 점검한다. |
 | 13-B-13 전체 회귀 | 실제 환경에서 현재 전체 xUnit·Vitest·Chrome·Windows 테스트를 실행해 결과와 건너뜀을 보고한다. |
 | 13-B-14 Windows EXE·문서 | 패키지 재현, 루프백·브라우저·포트 해제·한글과 공백 경로를 검증하고 문서를 확정한다. |

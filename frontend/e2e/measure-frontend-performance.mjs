@@ -270,7 +270,9 @@ try {
         await preview.getByRole('heading', { name: '종합 튜닝 분석', exact: true }).waitFor();
       }, preview);
       await report(page).getByRole('button', { name: '미리보기 닫기', exact: true }).press('Enter');
+      await preview.waitFor({ state: 'detached' });
       await toggle.press('Enter');
+      await totals.waitFor({ state: 'detached' });
     }
   });
   if (active('schema')) await withProfile(stack, async (page, measure) => {
@@ -341,6 +343,15 @@ try {
     assert.equal(JSON.parse(raw).findings.length, 1088);
     result.fingerprints.sqlPages = hash(raw);
     const panel = page.getByRole('region', { name: '분석 결과', exact: true });
+    for (let i = 0; i < warmups + rounds; i++) {
+      await measure('sql-first-results', i, async () => {
+        const response = page.waitForResponse(endpoint('/api/analyze'));
+        await analyze(page);
+        assert.equal((await response).status(), 200);
+        await panel.getByText('검토 항목 1088개', { exact: true }).waitFor();
+        await panel.getByRole('combobox', { name: '페이지당 진단' }).waitFor();
+      }, panel);
+    }
     const pageSize = panel.getByRole('combobox', { name: '페이지당 진단' });
     for (const size of [25, 50, 100]) {
       await pageSize.selectOption(String(size));

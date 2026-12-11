@@ -60,7 +60,7 @@ export function SchemaPanel({ active, update, hasPlan, pending, requested }: {
   }
 
   return <details className="panel schema-panel" ref={panel}>
-    <summary>오프라인 스키마 {active && '· 적용됨'}</summary>
+    <summary id="schema-heading">오프라인 스키마 {active && '· 적용됨'}</summary>
     <p>DDL 또는 SSMS 카탈로그 JSON으로 SQL 문맥과 인덱스 정의를 확인합니다. 스키마는 현재 탭에서만 사용합니다.</p>
     <div className="schema-input-grid">
       <label>스키마 형식<select value={kind} onChange={event => setKind(event.target.value === 'json' ? 'json' : 'ddl')}>
@@ -85,7 +85,7 @@ export function SchemaPanel({ active, update, hasPlan, pending, requested }: {
     </div>
     {busy && <p role="status">스키마 확인 중…</p>}
     {status && <p role="status">{status}</p>}
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{error} {active ? '기존 스키마를 유지합니다.' : '입력 내용을 확인한 뒤 다시 적용하세요.'}</p>}
     <details className="schema-details">
       <summary>SSMS에서 메타데이터 추출</summary>
       <p>대상 데이터베이스를 선택하고 복사한 카탈로그 조회를 SSMS에서 실행하세요. 결과의 JSON 한 개를 저장한 뒤 업로드하세요.

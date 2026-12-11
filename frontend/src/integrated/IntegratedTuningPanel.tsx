@@ -1,5 +1,5 @@
 import './integrated.css';
-import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { DraftControls } from '../components/IndexReviewPanel';
 import { RewriteCandidate } from '../components/RewriteDetails';
 import { DiagnosticEvidence } from '../schema/SchemaEvidence';
@@ -55,6 +55,8 @@ function IntegratedView({ model, progress, setProgress, controls, history }: {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string>();
   const details = useRef<HTMLElement>(null);
+  const selectedButton = useRef<HTMLButtonElement>(null);
+  const moveToDetail = useRef(false);
   const summary = useMemo(() => summarizeIntegrated(model, progress), [model, progress]);
   const status = coverage(model.input);
   const choices = useMemo(() => {
@@ -87,6 +89,11 @@ function IntegratedView({ model, progress, setProgress, controls, history }: {
   }, [filters, model, progress]);
   const shownPage = Math.max(0, Math.min(page, Math.ceil(filtered.length / pageSize) - 1));
   const current = selected ? model.byKey.get(selected) : undefined;
+  useLayoutEffect(() => {
+    if (!moveToDetail.current) return;
+    moveToDetail.current = false;
+    details.current?.focus();
+  }, [selected]);
   const relationsByTarget = new Map<string, ReviewItem['related']>();
   for (const relation of current?.related ?? []) {
     if (!model.byKey.has(relation.target)) continue;
@@ -97,15 +104,20 @@ function IntegratedView({ model, progress, setProgress, controls, history }: {
   const update = (key: keyof typeof blank, value: string) => {
     setFilters(old => ({ ...old, [key]: value })); setPage(0); setSelected(undefined);
   };
+  function openDetail(key: string) {
+    moveToDetail.current = true;
+    setSelected(key);
+  }
   function follow(key: string) {
     const row = model.byKey.get(key);
     if (!row) return;
     setFilters(blank);
     setPage(Math.floor(model.items.indexOf(row) / pageSize));
-    setSelected(key);
-    requestAnimationFrame(() => details.current?.focus());
+    openDetail(key);
   }
   const counts = summary.counts;
+  const advancedActive = [filters.statement, filters.plan, filters.metric, filters.source,
+    filters.requirement, filters.progress, filters.warning].filter(Boolean).length;
   return <div className="integrated-body">
     {history && <History history={history} />}
     <p aria-label="종합 분석 전체 집계">SQL 진단 {counts.sql}건 · PLAN 진단 {counts.plan}건 · 고유 근거 {counts.evidence}건 · 검토 {counts.items}건 · 행동 {counts.actions}건</p>
@@ -122,6 +134,11 @@ function IntegratedView({ model, progress, setProgress, controls, history }: {
     <div className="integrated-filters">
       <Filter label="검토 그룹" value={filters.group} onChange={value => update('group', value)} options={Object.entries(priorities)} />
       <Filter label="검토 유형" value={filters.kind} onChange={value => update('kind', value)} options={Object.entries(kinds)} />
+      <Filter label="생성 상태" value={filters.available} onChange={value => update('available', value)} options={Object.entries(availabilityLabels)} />
+    </div>
+    <details className="integrated-advanced">
+      <summary>상세 필터{advancedActive > 0 && ' · ' + advancedActive + '개 적용'}</summary>
+      <div className="integrated-filters">
       <Filter label="검토 문장" value={filters.statement} onChange={value => update('statement', value)} options={choices.statements} />
       <Filter label="검토 QueryPlan" value={filters.plan} onChange={value => update('plan', value)} options={choices.plans} />
       <Filter label="검토 지표" value={filters.metric} onChange={value => update('metric', value)}
@@ -129,9 +146,9 @@ function IntegratedView({ model, progress, setProgress, controls, history }: {
       <Filter label="근거 출처" value={filters.source} onChange={value => update('source', value)} options={Object.entries(sourceLabels)} />
       <Filter label="전제조건 상태" value={filters.requirement} onChange={value => update('requirement', value)} options={Object.entries(requirementLabels)} />
       <Filter label="검토 진행 필터" value={filters.progress} onChange={value => update('progress', value)} options={Object.entries(progressLabels)} />
-      <Filter label="생성 상태" value={filters.available} onChange={value => update('available', value)} options={Object.entries(availabilityLabels)} />
       <Filter label="명시적 경고" value={filters.warning} onChange={value => update('warning', value)} options={ [['yes', '있음'], ['no', '없음']] } />
-    </div>
+      </div>
+    </details>
     <div className="plan-pages">
       <button type="button" disabled={!shownPage} onClick={() => { setPage(shownPage - 1); setSelected(undefined); }}>이전 검토 페이지</button>
       <span aria-live="polite">{filtered.length ? shownPage * pageSize + 1 : 0}–{Math.min((shownPage + 1) * pageSize, filtered.length)} / {filtered.length} · 전체 {counts.items}</span>
@@ -139,13 +156,21 @@ function IntegratedView({ model, progress, setProgress, controls, history }: {
     </div>
     <ul className="integrated-items" aria-label="종합 검토 목록">
       {filtered.slice(shownPage * pageSize, (shownPage + 1) * pageSize).map(row =>
-        <li key={row.key}><button type="button" aria-expanded={selected === row.key} onClick={() => setSelected(selected === row.key ? undefined : row.key)}>
+        <li key={row.key}><button type="button" ref={selected === row.key ? selectedButton : undefined}
+          aria-expanded={selected === row.key} onClick={() => {
+            if (selected === row.key) setSelected(undefined);
+            else openDetail(row.key);
+          }}>
           {kinds[row.kind]} · {priorities[row.priority]}{row.evidence.some(fact => fact.rule) &&
             ' · ' + [...new Set(row.evidence.flatMap(fact => fact.rule ? [fact.rule] : []))].join(', ')} · {progressLabels[progressFor(model, row, progress)]}
         </button></li>)}
     </ul>
     {current && <section className="integrated-detail" ref={details} tabIndex={-1} aria-label="종합 검토 상세">
       <h3>{kinds[current.kind]}</h3>
+      <button type="button" onClick={() => {
+        selectedButton.current?.focus();
+        setSelected(undefined);
+      }}>검토 목록으로 돌아가기</button>
       <p>{[current.statement, current.plan].filter(Boolean).join(' · ') || '분석 세션 범위'}</p>
       <label>사용자 검토 진행 상태<select value={progressFor(model, current, progress)} onChange={event => {
         const value = event.target.value as Progress;
