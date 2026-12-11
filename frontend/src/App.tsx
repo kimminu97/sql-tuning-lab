@@ -70,6 +70,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
     setValidations(new Map());
   }, []);
   useEffect(() => {
+    setSchemaResult(undefined);
     if (!analysis || !schema) return;
     const request = new AbortController();
     void evaluateSchema(sql, schema, request.signal).then(value => {
@@ -100,6 +101,7 @@ function Workspace({ project, openProject }: { project: LocalProject | null; ope
   }, [hasSchema, upload]);
   const missingIndexes = useMemo(() => upload?.result.statements.flatMap(statement => statement.missingIndexes) ?? [], [upload]);
   useEffect(() => {
+    setIndexSummary(undefined);
     if (!schema?.planConfirmed || !upload || !missingIndexes.length) return;
     const request = new AbortController();
     void summarizeSchemaIndexes(schema, upload.result.planInformation.build, missingIndexes, request.signal).then(result => {

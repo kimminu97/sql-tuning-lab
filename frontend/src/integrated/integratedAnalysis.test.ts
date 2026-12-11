@@ -140,6 +140,15 @@ it('preserves unrelated operator progress and expires SQL action progress on sou
   expect(progressFor(replaced, replaced.byKey.get(lookup.key)!, progress)).toBe('unreviewed');
 });
 
+it('stores progress identities without retaining analysis and plan objects', () => {
+  const plan = planFixture();
+  const analysis = sqlAnalysis('SQL009', [int]);
+  const model = integrateTuning({ analysis, plan, links: automatic });
+  const bases = model.items.flatMap(item => progressBasis(model, item));
+  expect(bases.some(value => typeof value === 'symbol')).toBe(true);
+  expect(bases.every(value => value == null || typeof value === 'symbol')).toBe(true);
+});
+
 it('does not reuse progress when an equivalent link is confirmed again', () => {
   const plan = planFixture();
   const analysis = sqlAnalysis('SQL009', [int]);

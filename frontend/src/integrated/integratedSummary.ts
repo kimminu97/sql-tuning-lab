@@ -28,19 +28,30 @@ export type IntegratedSummary = {
   availability: Counts<keyof typeof availabilityLabels>; progress: Counts<Progress>;
   actionTypes: Counts<typeof actionTypes[number]>; requirements: Counts<typeof requirementStates[number]>;
 };
-export type ProgressRecord = { status: Progress; basis: readonly unknown[] };
+type ProgressIdentity = symbol | null | undefined;
+export type ProgressRecord = { status: Progress; basis: readonly ProgressIdentity[] };
 export type ProgressMap = ReadonlyMap<string, ProgressRecord>;
 
-export function progressBasis(model: IntegratedAnalysis, item: ReviewItem): readonly unknown[] {
+const progressIdentities = new WeakMap<object, symbol>();
+function progressIdentity(value: object | null | undefined): ProgressIdentity {
+  if (value == null) return value;
+  const known = progressIdentities.get(value);
+  if (known !== undefined) return known;
+  const identity = Symbol();
+  progressIdentities.set(value, identity);
+  return identity;
+}
+
+export function progressBasis(model: IntegratedAnalysis, item: ReviewItem): readonly ProgressIdentity[] {
   const { analysis, plan, links, schemaScope, correlation, comparison } = model.input;
-  if (item.kind === 'measurement') return [analysis, plan, correlation, comparison?.scope];
+  if (item.kind === 'measurement') return [analysis, plan, correlation, comparison?.scope].map(progressIdentity);
   if (item.key.startsWith('sql/')) {
     const usesSchema = item.actions.some(action => action.type === 'rewrite') || item.evidence.some(fact => fact.source === 'schema');
     const link = item.statement && item.related.some(row => row.type !== 'overlap') ? links?.get(item.statement) : undefined;
-    return [analysis, usesSchema ? schemaScope : undefined, link?.identity ?? link, link ? plan : undefined];
+    return [analysis, usesSchema ? schemaScope : undefined, link?.identity ?? link, link ? plan : undefined].map(progressIdentity);
   }
-  if (item.kind === 'procedure') return [analysis];
-  return [plan, item.kind === 'index' ? schemaScope : undefined];
+  if (item.kind === 'procedure') return [progressIdentity(analysis)];
+  return [progressIdentity(plan), progressIdentity(item.kind === 'index' ? schemaScope : undefined)];
 }
 export function progressFor(model: IntegratedAnalysis, item: ReviewItem, progress: ProgressMap): Progress {
   const row = progress.get(item.key);

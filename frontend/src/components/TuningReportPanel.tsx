@@ -24,6 +24,23 @@ import { correlationBlocks } from '../report/planStatisticsReport';
 
 const noPlanEvidence = { before: null, after: null };
 
+function useIndexReviews(plan: ReportSources['plan'], schema: IntegratedInput['schemaScope']) {
+  const [reviews, setReviews] = useState<{ plan: typeof plan; schema: typeof schema; rows: ReadonlyMap<string, SchemaIndexAssessment> }>();
+  const current = reviews?.plan === plan && reviews?.schema === schema ? reviews : undefined;
+  const expired = !!reviews && !current;
+  useLayoutEffect(() => {
+    if (expired) setReviews(undefined);
+  }, [expired]);
+  // Keep the assessment callback scoped to these inputs so it cannot capture an old report's controls.
+  const indexAssessment = useCallback((key: string, value: SchemaIndexAssessment) => {
+    setReviews(previous => {
+      const rows = previous?.plan === plan && previous?.schema === schema ? previous?.rows : undefined;
+      return { plan, schema, rows: new Map(rows).set(key, value) };
+    });
+  }, [plan, schema]);
+  return { rows: current?.rows, indexAssessment };
+}
+
 function Text({ value }: { value: string }) {
   return <span className="report-text">{value}</span>;
 }
@@ -103,15 +120,7 @@ export function TuningReportPanel({ analysis, plan, comparison, sqlPlanLinks, re
   const [open, setOpen] = useState(false);
   const [integratedOpen, openIntegrated] = useState(false);
   const [progress, setProgress] = useState<ProgressMap>(() => new Map());
-  const schemaScope = integratedInput?.schemaScope;
-  const [indexReviews, setIndexReviews] = useState<{ plan: typeof plan; schema: typeof schemaScope; rows: ReadonlyMap<string, SchemaIndexAssessment> }>();
-  const currentIndexReviews = indexReviews && indexReviews.plan === plan && indexReviews.schema === schemaScope ? indexReviews.rows : undefined;
-  const indexAssessment = useCallback((key: string, value: SchemaIndexAssessment) => {
-    setIndexReviews(previous => {
-      const rows = previous && previous.plan === plan && previous.schema === schemaScope ? previous.rows : undefined;
-      return { plan, schema: schemaScope, rows: new Map(rows).set(key, value) };
-    });
-  }, [plan, schemaScope]);
+  const { rows: currentIndexReviews, indexAssessment } = useIndexReviews(plan, integratedInput?.schemaScope);
   const controls = useMemo(() => integratedControls ? { ...integratedControls, indexAssessment } : undefined, [indexAssessment, integratedControls]);
   const input = useMemo(() => ({ ...integratedInput, analysis, plan, comparison, correlation, indexAssessments: currentIndexReviews }),
     [analysis, comparison, correlation, currentIndexReviews, integratedInput, plan]);
